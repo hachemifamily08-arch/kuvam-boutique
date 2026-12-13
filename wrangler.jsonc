@@ -13,7 +13,7 @@
       "binding": "DB",
       "database_name": "kuvam-boutique",
       // Remplacez par l'identifiant de votre base D1 (voir le GUIDE)
-      "database_id": "REMPLACER_PAR_ID_D1"
+      "database_id": "12589d86-6047-4d89-aaf6-3baca67a44bf"
     }
   ],
   "observability": { "enabled": true }
