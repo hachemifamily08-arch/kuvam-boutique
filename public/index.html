@@ -376,8 +376,12 @@ function info(k){const c=cfg();let b="";
   return head()+`<div class="page">${b}</div>`+foot()}
 
 /* ================= Connexion au tableau de bord ================= */
-function login(){return head()+`<div class="page" style="max-width:460px"><h1>Tableau de bord</h1><form id="lf" class="order"><label for="lpw" style="margin-top:0">Mot de passe</label><input id="lpw" type="password" autocomplete="current-password"><p class="err" id="lerr"></p><button style="width:100%;margin-top:12px">Se connecter</button></form></div>`+foot()}
-function bindLogin(){$("lf").onsubmit=async e=>{e.preventDefault();try{await API.send("POST","/api/admin/login",{password:$("lpw").value});S.hold=false;await loadAdmin();go()}catch(x){$("lerr").textContent=x.message}}}
+function login(){return head()+`<div class="page" style="max-width:460px"><h1 id="lt">Tableau de bord</h1><form id="lf" class="order"><p id="lsetup" class="note" hidden>Première connexion : choisissez le mot de passe du tableau de bord (8 caractères minimum). Notez-le bien.</p><label for="lpw" style="margin-top:0">Mot de passe</label><input id="lpw" type="password" autocomplete="current-password"><div id="lpw2w" hidden><label for="lpw2">Confirmez le mot de passe</label><input id="lpw2" type="password" autocomplete="new-password"></div><p class="err" id="lerr"></p><button id="lbtn" style="width:100%;margin-top:12px">Se connecter</button></form></div>`+foot()}
+function bindLogin(){let setup=false;
+  API.get("/api/admin/status").then(d=>{setup=d.setup;if(setup){$("lsetup").hidden=false;$("lpw2w").hidden=false;$("lt").textContent="Créer votre mot de passe";$("lbtn").textContent="Créer le mot de passe";$("lpw").autocomplete="new-password"}}).catch(()=>{});
+  $("lf").onsubmit=async e=>{e.preventDefault();const pw=$("lpw").value;
+    if(setup&&pw!==$("lpw2").value){$("lerr").textContent="Les deux mots de passe ne correspondent pas.";return}
+    try{await API.send("POST",setup?"/api/admin/setup":"/api/admin/login",{password:pw});S.hold=false;await loadAdmin();go()}catch(x){$("lerr").textContent=x.message}}}
 
 /* ================= Tableau de bord ================= */
 function admin(){const nNew=S.orders.filter(o=>o.status==="new").length,nRev=S.reviews.length;

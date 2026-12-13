@@ -17,7 +17,7 @@ La boutique tourne sur **Cloudflare Workers** (gratuit pour démarrer), avec une
 1. **Base de données.** Sur dash.cloudflare.com : *Stockage et bases de données › D1 › Créer*. Nommez-la `kuvam-boutique`. Copiez son identifiant (Database ID) et collez-le dans `wrangler.jsonc` à la place de `REMPLACER_PAR_ID_D1`.
 2. **Code sur GitHub.** Mettez ce dossier dans un dépôt GitHub privé (par exemple `kuvam-boutique`).
 3. **Créer le Worker.** *Workers et Pages › Créer › Importer un dépôt*, choisissez le dépôt, puis *Déployer*. Les tables de la base se créent toutes seules à la première visite.
-4. **Mot de passe du tableau de bord.** Dans le Worker : *Paramètres › Variables et secrets › Ajouter*, de type **Secret**, nom `ADMIN_PASSWORD`, valeur : votre mot de passe.
+4. **Mot de passe du tableau de bord.** Ouvrez `/#admin` : à la première visite, vous choisissez votre mot de passe (il est enregistré haché dans la base). Option : une variable secrète `ADMIN_PASSWORD` sur Cloudflare le remplace.
 5. **Votre domaine.** Dans le Worker : *Paramètres › Domaines et itinéraires › Ajouter › Domaine personnalisé* : `kuvam-decoration.com`, puis la même chose pour `www.kuvam-decoration.com`.
 
 Chaque modification envoyée sur GitHub est remise en ligne automatiquement.

@@ -37,16 +37,34 @@ const listCol = async (env, col, strip) => { const { results } = await env.DB.pr
 const rateOf = (rates, c) => ({ ...defRate(c), ...((rates || {})[c] || {}) });
 
 /* ---------------- Connexion au tableau de bord ---------------- */
+// Mot de passe : variable ADMIN_PASSWORD sur Cloudflare, sinon créé à la première visite (stocké haché dans la base).
+const enc = s => new TextEncoder().encode(s);
+async function pbkdf2(pw, salt) {
+  const k = await crypto.subtle.importKey("raw", enc(pw), "PBKDF2", false, ["deriveBits"]);
+  return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc(salt), iterations: 100000 }, k, 256));
+}
+async function adminSecret(env) {
+  if (env.ADMIN_PASSWORD) return "env|" + env.ADMIN_PASSWORD;
+  const a = await getDoc(env, "config", "admin");
+  return a && a.hash ? "db|" + a.hash : null;
+}
+async function checkPassword(env, pw) {
+  if (env.ADMIN_PASSWORD) return String(pw) === String(env.ADMIN_PASSWORD);
+  const a = await getDoc(env, "config", "admin");
+  return !!(a && a.hash && (await pbkdf2(String(pw), a.salt)) === a.hash);
+}
 async function sign(env, exp) {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(env.ADMIN_PASSWORD) + "|kuvam"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("admin|" + exp)));
+  const sec = await adminSecret(env); if (!sec) return "";
+  const key = await crypto.subtle.importKey("raw", enc(sec + "|kuvam"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", key, enc("admin|" + exp)));
 }
 async function isAdmin(req, env) {
-  if (!env.ADMIN_PASSWORD) return false;
   const t = cookies(req).kv_admin || ""; const [exp, sig] = t.split(".");
   if (!exp || !sig || +exp < Date.now()) return false;
-  return sig === await sign(env, exp);
+  const good = await sign(env, exp);
+  return !!good && sig === good;
 }
+const sessionCookie = async (env) => { const exp = Date.now() + 30 * 864e5; return `kv_admin=${exp}.${await sign(env, exp)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${30 * 86400}`; };
 
 /* ---------------- Pixels ---------------- */
 async function pixelIds(env) {
@@ -294,12 +312,20 @@ export default {
       }
 
       /* --- Tableau de bord --- */
+      if (path === "/api/admin/status" && m === "GET") return json({ setup: !(await adminSecret(env)), logged: await isAdmin(req, env) });
+      if (path === "/api/admin/setup" && m === "POST") {
+        if (await adminSecret(env)) return bad("Le mot de passe existe déjà.", 409);
+        const b = await req.json().catch(() => ({})), pw = String(b.password || "");
+        if (pw.length < 8) return bad("Choisissez au moins 8 caractères.");
+        const salt = crypto.randomUUID();
+        await putDoc(env, "config", "admin", { salt, hash: await pbkdf2(pw, salt), t: Date.now() });
+        return json({ ok: true }, 200, { "set-cookie": await sessionCookie(env) });
+      }
       if (path === "/api/admin/login" && m === "POST") {
-        if (!env.ADMIN_PASSWORD) return bad("Le mot de passe ADMIN_PASSWORD n'est pas encore configuré sur Cloudflare.", 503);
+        if (!(await adminSecret(env))) return bad("Créez d'abord votre mot de passe.", 409);
         const b = await req.json().catch(() => ({}));
-        if (String(b.password || "") !== String(env.ADMIN_PASSWORD)) { await new Promise(r => setTimeout(r, 800)); return bad("Mot de passe incorrect.", 401); }
-        const exp = Date.now() + 30 * 864e5;
-        return json({ ok: true }, 200, { "set-cookie": `kv_admin=${exp}.${await sign(env, exp)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${30 * 86400}` });
+        if (!(await checkPassword(env, b.password || ""))) { await new Promise(r => setTimeout(r, 800)); return bad("Mot de passe incorrect.", 401); }
+        return json({ ok: true }, 200, { "set-cookie": await sessionCookie(env) });
       }
       if (path === "/api/admin/logout" && m === "POST") return json({ ok: true }, 200, { "set-cookie": "kv_admin=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0" });
       if (path.startsWith("/api/admin/")) {
@@ -307,12 +333,12 @@ export default {
         const parts = path.slice(11).split("/").map(decodeURIComponent);
         if (parts[0] === "all" && m === "GET") {
           const out = { config: {} };
-          for (const c of (await listCol(env, "config"))) out.config[c.id] = c;
+          for (const c of (await listCol(env, "config"))) if (c.id !== "admin") out.config[c.id] = c;
           await Promise.all(COLS.filter(c => c !== "config").map(async c => { out[c] = await listCol(env, c, c === "landings" ? ["html"] : null); }));
           out.carrierNames = Object.fromEntries(Object.entries(CARRIERS).map(([k, v]) => [k, v.name]));
           return json(out);
         }
-        if (parts[0] === "doc" && COLS.includes(parts[1]) && parts[2]) {
+        if (parts[0] === "doc" && COLS.includes(parts[1]) && parts[2] && !(parts[1] === "config" && parts[2] === "admin")) {
           if (m === "GET") { const d = await getDoc(env, parts[1], parts[2]); return d ? json({ ...d, id: parts[2] }) : bad("Introuvable", 404); }
           if (m === "PUT") {
             const d = await req.json(); delete d.id;
