@@ -1,0 +1,51 @@
+/* Pixels Kuvam : Meta, TikTok, Snapchat, Google. Les identifiants viennent du tableau de bord (onglet Pixels). */
+(function () {
+  var P = window.KV_PX || {};
+  try {
+    var q = new URLSearchParams(location.search);
+    ["fbclid", "ttclid", "gclid"].forEach(function (k) { var v = q.get(k); if (v) localStorage.setItem("kv_" + k, v); });
+  } catch (e) {}
+
+  if (P.meta) {
+    !function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments) }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s) }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+    P.meta.split(",").forEach(function (id) { fbq('init', id.trim()); });
+    fbq('track', 'PageView');
+  }
+  if (P.tiktok) {
+    !function (w, d, t) {
+      w.TiktokAnalyticsObject = t; var ttq = w[t] = w[t] || []; ttq.methods = ["page", "track", "identify", "instances", "debug", "on", "off", "once", "ready", "alias", "group", "enableCookie", "disableCookie", "holdConsent", "revokeConsent", "grantConsent"]; ttq.setAndDefer = function (t, e) { t[e] = function () { t.push([e].concat(Array.prototype.slice.call(arguments, 0))) } }; for (var i = 0; i < ttq.methods.length; i++)ttq.setAndDefer(ttq, ttq.methods[i]); ttq.instance = function (t) { for (var e = ttq._i[t] || [], n = 0; n < ttq.methods.length; n++)ttq.setAndDefer(e, ttq.methods[n]); return e }; ttq.load = function (e, n) { var r = "https://analytics.tiktok.com/i18n/pixel/events.js"; ttq._i = ttq._i || {}, ttq._i[e] = [], ttq._i[e]._u = r, ttq._t = ttq._t || {}, ttq._t[e] = +new Date, ttq._o = ttq._o || {}, ttq._o[e] = n || {}; var s = document.createElement("script"); s.type = "text/javascript", s.async = !0, s.src = r + "?sdkid=" + e + "&lib=" + t; var a = document.getElementsByTagName("script")[0]; a.parentNode.insertBefore(s, a) };
+      ttq.load(P.tiktok); ttq.page();
+    }(window, document, 'ttq');
+  }
+  if (P.snap) {
+    (function (e, t, n) { if (e.snaptr) return; var a = e.snaptr = function () { a.handleRequest ? a.handleRequest.apply(a, arguments) : a.queue.push(arguments) }; a.queue = []; var s = 'script'; var r = t.createElement(s); r.async = !0; r.src = n; var u = t.getElementsByTagName(s)[0]; u.parentNode.insertBefore(r, u) })(window, document, 'https://sc-static.net/scevent.min.js');
+    snaptr('init', P.snap, {}); snaptr('track', 'PAGE_VIEW');
+  }
+  if (P.gtag) {
+    var ids = P.gtag.split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+    var g = document.createElement("script"); g.async = true; g.src = "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(ids[0]); document.head.appendChild(g);
+    window.dataLayer = window.dataLayer || []; window.gtag = function () { dataLayer.push(arguments); };
+    gtag('js', new Date()); ids.forEach(function (id) { gtag('config', id); });
+  }
+
+  /* kvTrack("view" | "start" | "buy", {id, name, value}, idEvenement) */
+  window.kvTrack = function (ev, d, eid) {
+    d = d || {};
+    try {
+      if (window.fbq) fbq('track', { view: 'ViewContent', start: 'InitiateCheckout', buy: 'Purchase' }[ev], { value: d.value, currency: 'DZD', content_ids: d.id ? [d.id] : undefined, content_name: d.name, content_type: 'product' }, eid ? { eventID: eid } : undefined);
+    } catch (e) {}
+    try {
+      if (window.ttq) ttq.track({ view: 'ViewContent', start: 'InitiateCheckout', buy: 'PlaceAnOrder' }[ev], { value: d.value, currency: 'DZD', content_id: d.id, content_type: 'product', content_name: d.name }, eid ? { event_id: eid } : undefined);
+    } catch (e) {}
+    try {
+      if (window.snaptr) snaptr('track', { view: 'VIEW_CONTENT', start: 'START_CHECKOUT', buy: 'PURCHASE' }[ev], { price: d.value, currency: 'DZD', item_ids: d.id ? [d.id] : undefined, transaction_id: eid });
+    } catch (e) {}
+    try {
+      if (window.gtag) {
+        gtag('event', { view: 'view_item', start: 'begin_checkout', buy: 'purchase' }[ev], { value: d.value, currency: 'DZD', transaction_id: eid, items: [{ item_id: d.id, item_name: d.name }] });
+        if (ev === 'buy' && P.gads) gtag('event', 'conversion', { send_to: P.gads, value: d.value, currency: 'DZD', transaction_id: eid });
+      }
+    } catch (e) {}
+  };
+  window.kvClick = function () { try { return { fbclid: localStorage.getItem("kv_fbclid") || "", ttclid: localStorage.getItem("kv_ttclid") || "" }; } catch (e) { return {}; } };
+})();
