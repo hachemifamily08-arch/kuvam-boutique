@@ -128,7 +128,9 @@ const CARRIERS = {
     h: c => ({ Authorization: "Bearer " + c.token, accept: "application/json" }),
     async send(c, o) {
       const body = { reference: o.num, nom_client: o.name, telephone: o.phone, adresse: o.address || ("Bureau " + o.commune), commune: o.commune, code_wilaya: o.wilayaCode, montant: o.total, type: 1, stop_desk: o.shipType === "desk" ? 1 : 0, produit: prodLine(o), remarque: o.note || "" };
-      const r = await fetch(this.base(c) + "/api/v1/create/order", { method: "POST", headers: { ...this.h(c), "content-type": "application/json" }, body: JSON.stringify(body) });
+      // Ecotrack lit les paramètres dans l'adresse ou dans un formulaire : on envoie les deux.
+      const qs = new URLSearchParams(Object.entries(body).map(([k, v]) => [k, String(v ?? "")])).toString();
+      const r = await fetch(this.base(c) + "/api/v1/create/order?" + qs, { method: "POST", headers: { ...this.h(c), "content-type": "application/x-www-form-urlencoded" }, body: qs });
       const d = await safeJson(r);
       if (!r.ok || d.success === false) throw new Error(errMsg(d, r));
       return { tracking: d.tracking || (d.data && d.data.tracking) || "" };
@@ -464,9 +466,13 @@ export default {
             if (o.tracking && o.carrier) return bad("Cette commande a déjà été envoyée (" + o.tracking + ").");
             try {
               const r = await C.send(conf[k], o, b);
-              const n = { ...o, carrier: k, tracking: r.tracking || o.num, label: r.label || "", carrierId: r.carrierId || "", sentAt: Date.now() };
+              const n = { ...o, carrier: k, tracking: r.tracking || o.num, label: r.label || "", carrierId: r.carrierId || "", sentAt: Date.now(), carrierError: "" };
               await putDoc(env, "orders", o.num, n); return json({ ok: true, tracking: n.tracking });
-            } catch (e) { return bad(C.name + " : " + String(e.message || e).slice(0, 300), 502); }
+            } catch (e) {
+              const msg = C.name + " : " + String(e.message || e).slice(0, 300);
+              await putDoc(env, "orders", o.num, { ...o, carrierError: msg, carrierErrorAt: Date.now() });
+              return bad(msg, 502);
+            }
           }
           const C = CARRIERS[o.carrier]; if (!C || !o.tracking) return bad("Cette commande n'a pas encore été envoyée à un transporteur.");
           if (parts[0] === "label") { const r = await C.label(conf[o.carrier] || {}, o); return r; }
