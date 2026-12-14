@@ -212,8 +212,8 @@ function shipFromCarrier(steps) {
   const all = (Array.isArray(steps) ? steps : [steps]).map(x => String(x).toLowerCase());
   const norm = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const txt = all.map(norm);
-  if (txt.some(t => /retour|retourne|return|rejet|refuse/.test(t))) return "returned";
-  if (txt.some(t => /\blivre(e)?\b|livraison effectuee|encaiss|delivered/.test(t) && !/non livre|en (cours de )?livraison|a livrer|sorti/.test(t))) return "delivered";
+  if (txt.some(t => /retour|retourne|return|rejet|refuse|مرتجع|ارجاع|إرجاع|رفض/.test(t))) return "returned";
+  if (txt.some(t => /\blivre(e)?\b|livraison effectuee|encaiss|delivered|تم التسليم|تم التوصيل/.test(t) && !/non livre|en (cours de )?livraison|a livrer|sorti|tentative/.test(t))) return "delivered";
   if (txt.some(t => /station|hub|transit|tri|wilaya|expedi|en (cours de )?livraison|sorti|recu|tentative|report|en route|vers /.test(t))) return "shipped";
   return null;
 }
