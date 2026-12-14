@@ -107,6 +107,15 @@ async function serverEvents(env, req, o) {
 }
 
 /* ---------------- Transporteurs ---------------- */
+async function diag(r, host, extra) {
+  const d = await safeJson(r); const okBody = extra ? extra(d) : true;
+  const ok = r.ok && okBody;
+  const hint = r.status === 401 || r.status === 403 ? "Clé refusée par le transporteur (vérifiez-la, ou demandez-lui d'activer l'accès API)."
+    : r.status === 404 ? "Adresse de l'API introuvable (vérifiez l'adresse de la plateforme)."
+    : r.status >= 500 ? "Le serveur du transporteur a renvoyé une erreur."
+    : (r.status === 0 || !r.status) ? "Pas de réponse." : "";
+  return { ok, http: r.status, host, hint: ok ? "" : hint, reply: ok ? "" : JSON.stringify(d).slice(0, 300) };
+}
 const split = n => { const p = String(n).trim().split(/\s+/); return [p[0], p.slice(1).join(" ") || p[0]]; };
 const CARRIERS = {
   ecotrack: {
@@ -127,7 +136,7 @@ const CARRIERS = {
       const a = d.activity || d.data || d; const last = Array.isArray(a) ? a[a.length - 1] : a;
       return (last && (last.status || last.event || last.remarque)) || JSON.stringify(d).slice(0, 160);
     },
-    async test(c) { const r = await fetch(this.base(c) + "/api/v1/get/wilayas", { headers: this.h(c) }); return r.ok; }
+    async test(c) { if (!c.token) throw new Error("Jeton API manquant."); const r = await fetch(this.base(c) + "/api/v1/get/wilayas", { headers: this.h(c) }); return diag(r, this.base(c)); }
   },
   yalidine: {
     name: "Yalidine",
@@ -143,7 +152,7 @@ const CARRIERS = {
     },
     async label(c, o) { if (o.label) return Response.redirect(o.label, 302); const r = await fetch("https://api.yalidine.app/v1/parcels/" + encodeURIComponent(o.tracking), { headers: this.h(c) }); const d = await safeJson(r); const u = d.data && d.data[0] && d.data[0].label; return u ? Response.redirect(u, 302) : bad("Étiquette introuvable", 404); },
     async track(c, o) { const r = await fetch("https://api.yalidine.app/v1/parcels/" + encodeURIComponent(o.tracking), { headers: this.h(c) }); const d = await safeJson(r); if (!r.ok || !d.data || !d.data[0]) throw new Error(errMsg(d, r)); return d.data[0].last_status || "?"; },
-    async test(c) { const r = await fetch("https://api.yalidine.app/v1/wilayas/?page_size=1", { headers: this.h(c) }); return r.ok; }
+    async test(c) { if (!c.id || !c.token) throw new Error("API ID ou API Token manquant."); const r = await fetch("https://api.yalidine.app/v1/wilayas/?page_size=1", { headers: this.h(c) }); return diag(r, "api.yalidine.app"); }
   },
   zr: {
     name: "ZR Express",
@@ -157,7 +166,7 @@ const CARRIERS = {
     },
     label() { return bad("ZR Express ne fournit pas d'étiquette par l'API : imprimez-la depuis votre espace ZR.", 404); },
     async track(c, o) { const r = await fetch("https://procolis.com/api_v1/lire", { method: "POST", headers: this.h(c), body: JSON.stringify({ Colis: [{ Tracking: o.tracking }] }) }); const d = await safeJson(r); const x = d.Colis && d.Colis[0]; if (!x) throw new Error(errMsg(d, r)); return x.Situation || x.Statut || JSON.stringify(x).slice(0, 160); },
-    async test(c) { const r = await fetch("https://procolis.com/api_v1/token", { headers: this.h(c) }); const d = await safeJson(r); return r.ok && !/invalid|erreur|error/i.test(JSON.stringify(d)); }
+    async test(c) { if (!c.token || !c.key) throw new Error("Token ou clé manquant."); const r = await fetch("https://procolis.com/api_v1/token", { headers: this.h(c) }); return diag(r, "procolis.com", d => !/invalid|erreur|error/i.test(JSON.stringify(d))); }
   },
   noest: {
     name: "Noest Express",
@@ -184,7 +193,7 @@ const CARRIERS = {
     },
     label(c, o) { return fetch("https://backend.maystro-delivery.com/api/delivery/starter/starter_bordureau/", { method: "POST", headers: this.h(c), body: JSON.stringify({ all_created: true, orders_ids: [o.carrierId || o.tracking] }) }); },
     async track(c, o) { const r = await fetch("https://backend.maystro-delivery.com/api/stores/orders/" + encodeURIComponent(o.carrierId || o.tracking) + "/", { headers: this.h(c) }); const d = await safeJson(r); if (!r.ok) throw new Error(errMsg(d, r)); return String(d.status ?? d.order_status ?? "?"); },
-    async test(c) { const r = await fetch("https://backend.maystro-delivery.com/api/stores/orders/?page_size=1", { headers: this.h(c) }); return r.ok; }
+    async test(c) { if (!c.token) throw new Error("Token manquant."); const r = await fetch("https://backend.maystro-delivery.com/api/stores/orders/?page_size=1", { headers: this.h(c) }); return diag(r, "backend.maystro-delivery.com"); }
   }
 };
 
@@ -359,7 +368,7 @@ export default {
           const conf = (await getDoc(env, "config", "carriers")) || {};
           if (parts[0] === "test") {
             const k = parts[1], C = CARRIERS[k]; if (!C) return bad("Transporteur inconnu");
-            try { return json({ ok: await C.test(conf[k] || {}) }); } catch (e) { return json({ ok: false, error: String(e.message || e) }); }
+            try { const t = await C.test(conf[k] || {}); return json(typeof t === "object" ? t : { ok: !!t }); } catch (e) { return json({ ok: false, error: "Connexion impossible : " + String(e.message || e) }); }
           }
           const o = await getDoc(env, "orders", parts[1]); if (!o) return bad("Commande introuvable", 404);
           if (parts[0] === "ship" && m === "POST") {
