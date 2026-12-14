@@ -217,13 +217,14 @@ const PXF=[["metaPixel","Meta : identifiant du pixel","text"],["metaToken","Meta
 
 /* ================= État et petits outils ================= */
 const S={db:null,assets:null,canEdit:false,config:null,shipping:null,products:[],promos:[],pub:[],orders:[],customers:[],reviews:[],subs:[],landings:[],cfg:{},
-  tab:"accueil",cat:"",q:"",sort:"order",promoOnly:false,inStock:false,pmin:"",pmax:"",ofilter:"all",oq:"",oc:"all",osh:"",opage:"all",osrc:"all",osort:"desc",pg:0,checked:new Set(),newO:false,period:"30",sel:null,editP:null,editL:null,hold:false,lastNum:"",loaded:false};
+  tab:"accueil",cat:"",q:"",sort:"order",promoOnly:false,inStock:false,pmin:"",pmax:"",ofilter:"all",oq:"",oc:"all",osh:"",opage:"all",osrc:"all",osort:"desc",pg:0,checked:new Set(),newO:false,extras:[],editX:null,period:"30",sel:null,editP:null,editL:null,hold:false,lastNum:"",loaded:false};
 const $=id=>document.getElementById(id);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=n=>Math.round(Number(n)||0).toLocaleString("fr-FR")+" DA";
 const cfg=()=>({...DEF,...(S.config||{})});
 const rate=c=>({...defRate(c),...((S.shipping||{})[c]||{})});
+const extrasFor=(src,pid,sh,q)=>(S.extras||[]).filter(e=>e&&e.active!==false&&(!(e.pages||[]).length||e.pages.includes(src))&&(!(e.products||[]).length||e.products.includes(pid))).reduce((a,e)=>a+(+(sh==="desk"?e.desk:e.home)||0)*(e.perUnit?q:1),0);
 const imgs=p=>(p.images&&p.images.length)?p.images:(p.image?[p.image]:[]);
 const vars=p=>Array.isArray(p.variants)?p.variants.filter(v=>v&&v.label):[];
 const unl=x=>x===""||x==null;
@@ -260,9 +261,9 @@ async function shrink(file){if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file
   c.getContext("2d").drawImage(img,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(r,"image/jpeg",.84))}
 S.assets={async upload(file){const b=await shrink(file);const r=await fetch("/api/admin/upload",{method:"POST",credentials:"same-origin",headers:{"content-type":b.type||"image/jpeg"},body:b});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Échec");return d.url}};
 
-async function loadPublic(){try{const d=await API.get("/api/public");S.config=d.site&&Object.keys(d.site).length?d.site:null;S.shipping=d.shipping;if(!S.canEdit){S.products=d.products;S.pub=d.reviews}S.loaded=true;soon()}catch(_){S.loaded=true;soon()}}
+async function loadPublic(){try{const d=await API.get("/api/public");S.config=d.site&&Object.keys(d.site).length?d.site:null;S.shipping=d.shipping;if(!S.canEdit)S.extras=d.extras||[];if(!S.canEdit){S.products=d.products;S.pub=d.reviews}S.loaded=true;soon()}catch(_){S.loaded=true;soon()}}
 async function loadAdmin(){try{const d=await API.get("/api/admin/all");S.canEdit=true;const c=d.config||{};S.cfg=c;
-  S.config=c.site&&Object.keys(c.site).length>1?c.site:S.config;S.shipping=(c.shipping||{}).rates||null;
+  S.config=c.site&&Object.keys(c.site).length>1?c.site:S.config;S.shipping=(c.shipping||{}).rates||null;S.extras=(c.shipping||{}).extras||[];
   S.products=d.products;S.promos=d.promos;S.pub=d.reviewsPublic;S.orders=d.orders;S.customers=d.customers;S.reviews=d.reviews;S.subs=d.subscribers;S.landings=d.landings;API.get("/api/admin/lastsync").then(x=>{S.lastSync=x}).catch(()=>{});soon();return true}
   catch(e){if(e.status===401)S.canEdit=false;return false}}
 
@@ -340,9 +341,10 @@ function bindProduct(p){const vs=vars(p),out=v=>!unl(v.stock)&&+v.stock<=0;let v
   const unit=()=>vi>=0&&+vs[vi].price?+vs[vi].price:+p.price;
   const stockNow=()=>vi>=0?(unl(vs[vi].stock)?null:+vs[vi].stock):(vs.length?0:stockOf(p));
   const calc=()=>{const q=Math.max(1,parseInt($("qt").value,10)||1),w=+$("wi").value,sh=(document.querySelector('[name=sh]:checked')||{}).value||"home",rt=w?rate(w):null;
-    $("phome").textContent=rt?fmt(rt.home):"";$("pdesk").textContent=rt?fmt(rt.desk):"";$("adw").hidden=sh!=="home";
+    const xh=extrasFor("site",p.id,"home",q),xd=extrasFor("site",p.id,"desk",q);
+    $("phome").textContent=rt?fmt(+rt.home+xh):"";$("pdesk").textContent=rt?fmt(+rt.desk+xd):"";$("adw").hidden=sh!=="home";
     const sub=unit()*q;let disc=0;if(promo&&!(promo.min&&sub<+promo.min))disc=promo.type==="pct"?Math.round(sub*(+promo.value)/100):Math.min(sub,+promo.value);
-    const ship=rt?(sh==="home"?+rt.home:+rt.desk):0;
+    const ship=rt?(sh==="home"?+rt.home+xh:+rt.desk+xd):0;
     $("sum").innerHTML=`<div><span>Produit</span><span>${fmt(sub)}</span></div>${disc?`<div><span>Remise ${esc(promo.code)}</span><span>-${fmt(disc)}</span></div>`:""}<div><span>Livraison</span><span>${rt?fmt(ship):"choisissez la wilaya"}</span></div><div class="total"><span>Total à payer</span><span>${fmt(sub-disc+ship)}</span></div>`;
     return {q,w,sh,sub,disc,ship,total:sub-disc+ship}};
   const showVar=()=>{$$("[data-v]").forEach(b=>b.classList.toggle("on",+b.dataset.v===vi));const d=pct(p);
@@ -484,7 +486,7 @@ function orderDetail(o){const blocked=(S.customers.find(c=>c.id===o.phone)||{}).
   <div class="row" style="justify-content:flex-start;margin:10px 0 4px">${pillSel("conf",o)} ${pillSel("ship",o)}</div>
   <ul class="specs"><li><span>Date</span><b>${dlong(o.created)}</b></li><li><span>Provenance</span><b>${esc(srcName(o.source))} · ${esc(CHN[chan(o)]||chan(o))}</b></li><li><span>Client</span><b>${esc(o.name)}${blocked||o.blocked?`<span class="warn">Bloqué</span>`:""}</b></li><li><span>Téléphone</span><b>${esc(o.phone)}</b></li>
   <li><span>Livraison</span><b>${o.shipType==="desk"?"Au bureau":"À domicile"} · ${esc(o.wilaya)}, ${esc(o.commune)}</b></li>${o.address?`<li><span>Adresse</span><b>${esc(o.address)}</b></li>`:""}
-  <li><span>Produit</span><b>${esc(o.product)}${o.variant?" · "+esc(o.variant):""} × ${+o.qty||1}</b></li><li><span>Sous-total</span><b>${fmt(o.subtotal)}</b></li>${o.discount?`<li><span>Remise ${esc(o.promo)}</span><b>-${fmt(o.discount)}</b></li>`:""}<li><span>Frais de livraison</span><b>${fmt(o.shipping)}</b></li><li><span>Total à encaisser</span><b>${fmt(o.total)}</b></li></ul>
+  <li><span>Produit</span><b>${esc(o.product)}${o.variant?" · "+esc(o.variant):""} × ${+o.qty||1}</b></li><li><span>Sous-total</span><b>${fmt(o.subtotal)}</b></li>${o.discount?`<li><span>Remise ${esc(o.promo)}</span><b>-${fmt(o.discount)}</b></li>`:""}<li><span>Frais de livraison</span><b>${fmt(o.shipping)}${o.shipExtra?` <small class="muted">(dont supplément ${fmt(o.shipExtra)})</small>`:""}</b></li><li><span>Total à encaisser</span><b>${fmt(o.total)}</b></li></ul>
   <div class="actions" style="margin-top:0"><a class="btn sm" href="https://wa.me/213${esc(String(o.phone).slice(1))}" target="_blank" rel="noopener">WhatsApp</a><a class="btn sm ghostl" href="tel:${esc(o.phone)}">Appeler ${esc(o.phone)}</a></div>
   <p class="muted" style="margin-top:12px">${prev.length?`Autres commandes de ce client : ${prev.map(x=>esc(onum(x))+" ("+stLabel(CONF,confOf(x)).toLowerCase()+")").join(", ")}.`:"Première commande de ce client."}</p>
   ${o.capi?`<p class="muted">Pixels serveur : ${o.capi.map(x=>esc(x[0])+" "+(x[2]?"erreur "+esc(x[1]):"envoyé")).join(" · ")}</p>`:""}
@@ -663,8 +665,21 @@ function aPromos(){const used=code=>S.orders.filter(o=>o.promo===code).length;
   <div class="panel"><table class="stack"><thead><tr><th>Code</th><th>Remise</th><th>Minimum</th><th>Expire</th><th>Utilisé</th><th>Actif</th><th></th></tr></thead><tbody>
   ${S.promos.map(p=>`<tr class="${p.active===false?"dim":""}"><td><b>${esc(p.code||p.id)}</b></td><td>${p.type==="pct"?esc(p.value)+" %":fmt(p.value)}</td><td>${p.min?fmt(p.min):"—"}</td><td>${p.expires?esc(new Date(p.expires+"T12:00").toLocaleDateString("fr-FR")):"—"}</td><td>${used(p.code||p.id)} fois</td><td><button class="ghost sm" data-tg="${esc(p.id)}">${p.active===false?"Activer":"Désactiver"}</button></td><td><button class="danger sm" data-dp="${esc(p.id)}">Supprimer</button></td></tr>`).join("")||`<tr><td colspan="7">Aucun code promo.</td></tr>`}</tbody></table></div>`}
 
+function extrasPanel(){const pages=[["site","Boutique (fiches produits)"],...S.landings.map(l=>["landing:"+l.id,"/p/"+l.id]),["manuel","Commandes saisies à la main"]],e=S.editX;
+  const scope=(x)=>`${(x.pages||[]).length?(x.pages.map(k=>k==="site"?"Boutique":k==="manuel"?"Saisie manuelle":"/p/"+k.slice(8)).join(", ")):"Toutes les pages"} · ${(x.products||[]).length?x.products.map(pname).filter(Boolean).join(", "):"tous les produits"}`;
+  return `<div class="panel"><div class="row"><div><h3 style="margin:0">Suppléments de livraison (poids, volume)</h3><p class="muted">Ajoutés automatiquement au tarif du transporteur, dans toutes les wilayas. Le client voit un seul prix de livraison.</p></div><button class="sm" id="x_add">+ Nouveau supplément</button></div>
+  ${(S.extras||[]).length?`<table class="stack" style="margin-top:10px"><thead><tr><th>Nom</th><th>Domicile</th><th>Bureau</th><th>S'applique à</th><th>Actif</th><th></th></tr></thead><tbody>${S.extras.map((x,i)=>`<tr class="${x.active===false?"dim":""}"><td><b>${esc(x.name)}</b>${x.perUnit?`<br><small class="muted">par pièce</small>`:""}</td><td>+ ${fmt(x.home)}</td><td>+ ${fmt(x.desk)}</td><td><small>${esc(scope(x))}</small></td><td>${x.active===false?"Non":"Oui"}</td><td class="nw"><button class="ghost sm" data-xe="${i}">Modifier</button> <button class="danger sm" data-xd="${i}">Supprimer</button></td></tr>`).join("")}</tbody></table>`:`<p class="muted" style="margin-top:10px">Aucun supplément pour le moment.</p>`}
+  ${e?`<div class="note" style="margin-top:14px;padding:16px"><div class="form-grid">
+    <div class="full"><label for="x_name" style="margin-top:0">Nom (pour vous)</label><input id="x_name" value="${esc(e.name||"")}" placeholder="ex. Colis lourd (table basse)"></div>
+    <div><label for="x_home">Supplément à domicile (DA)</label><input id="x_home" type="number" min="0" value="${esc(e.home??"")}"></div>
+    <div><label for="x_desk">Supplément au bureau (DA)</label><input id="x_desk" type="number" min="0" value="${esc(e.desk??"")}"></div>
+    <div class="full"><label class="ck"><input type="checkbox" id="x_unit" ${e.perUnit?"checked":""}> Multiplier par la quantité commandée (supplément par pièce)</label><label class="ck"><input type="checkbox" id="x_on" ${e.active!==false?"checked":""}> Actif</label></div>
+    <div><label>Pages concernées <small class="muted">(rien coché = toutes)</small></label>${pages.map(([k,l])=>`<label class="ck"><input type="checkbox" data-xp="${esc(k)}" ${(e.pages||[]).includes(k)?"checked":""}> ${esc(l)}</label>`).join("")}</div>
+    <div><label>Produits concernés <small class="muted">(rien coché = tous)</small></label>${S.products.map(p=>`<label class="ck"><input type="checkbox" data-xpr="${esc(p.id)}" ${(e.products||[]).includes(p.id)?"checked":""}> ${esc(p.name)}</label>`).join("")||`<span class="muted">Aucun produit.</span>`}</div></div>
+    <div class="actions"><button id="x_save">Enregistrer le supplément</button><button class="ghost" id="x_cancel">Annuler</button><span class="msg" id="xm"></span></div></div>`:""}</div>`}
 function aShip(){return `<div class="row"><h1>Tarifs de livraison</h1><div class="row"><button id="sh_save">Enregistrer les tarifs</button><span class="msg" id="shm"></span></div></div>
   <p class="muted" style="margin:6px 0 14px">${S.shipping?"":"Tarifs d'exemple : remplacez-les par ceux de votre transporteur, puis enregistrez. "}Ce sont les prix affichés aux clients. Décochez une wilaya pour ne plus y livrer.</p>
+  ${extrasPanel()}
   <div class="panel"><div class="row"><b>Appliquer à toutes les wilayas :</b><input id="b_home" type="number" min="0" placeholder="Domicile" style="width:130px"><input id="b_desk" type="number" min="0" placeholder="Bureau" style="width:130px"><button type="button" class="ghost sm" id="b_apply">Appliquer</button></div></div>
   <div class="panel scroll"><table class="shipt"><thead><tr><th>Wilaya</th><th>À domicile (DA)</th><th>Au bureau (DA)</th><th>Livrée</th></tr></thead><tbody>
   ${WIL.map(w=>{const r=rate(w.c);return `<tr><td>${String(w.c).padStart(2,"0")} - ${esc(w.n)}</td><td><input type="number" min="0" data-sh="${w.c}" data-f="home" value="${esc(r.home)}" aria-label="${esc(w.n)} domicile"></td><td><input type="number" min="0" data-sh="${w.c}" data-f="desk" value="${esc(r.desk)}" aria-label="${esc(w.n)} bureau"></td><td><input type="checkbox" data-sh="${w.c}" data-f="on" ${r.on?"checked":""} aria-label="Livrer ${esc(w.n)}" style="width:auto"></td></tr>`}).join("")}</tbody></table></div>`}
@@ -707,9 +722,18 @@ function bindAdmin(){$$("[data-tab]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.
       S.hold=false;await S.db.doc("promos/"+code).set({code,type:$("p_type").value,value:val,min:+$("p_min").value||0,expires:$("p_exp").value||"",active:true,t:Date.now()})};
     $$("[data-tg]").forEach(b=>b.onclick=async()=>{const p=S.promos.find(x=>x.id===b.dataset.tg);if(!p)return;const n={...p,active:p.active===false};delete n.id;await S.db.doc("promos/"+p.id).set(n)});
     $$("[data-dp]").forEach(b=>twice(b,async()=>{await S.db.doc("promos/"+b.dataset.dp).delete()}))}
-  if(T==="livraison"){$("b_apply").onclick=()=>{const h=$("b_home").value,d=$("b_desk").value;$$("[data-f=home]").forEach(i=>{if(h!=="")i.value=h});$$("[data-f=desk]").forEach(i=>{if(d!=="")i.value=d});S.hold=true};
+  if(T==="livraison"){const saveX=async list=>{await put("config","shipping",{rates:S.shipping||null,extras:list,t:Date.now()});S.hold=false;S.editX=null;await loadAdmin();go()};
+    $("x_add").onclick=()=>{S.editX={_i:-1,active:true,pages:[],products:[]};go()};
+    $$("[data-xe]").forEach(b=>b.onclick=()=>{const i=+b.dataset.xe;S.editX={...JSON.parse(JSON.stringify(S.extras[i])),_i:i};go()});
+    $$("[data-xd]").forEach(b=>twice(b,async()=>{const l=[...S.extras];l.splice(+b.dataset.xd,1);await saveX(l)}));
+    if($("x_save")){$("x_cancel").onclick=()=>{S.editX=null;go()};
+      $("x_save").onclick=async()=>{const name=$("x_name").value.trim(),home=Math.max(0,+$("x_home").value||0),desk=Math.max(0,+$("x_desk").value||0);
+        if(!name){flash($("xm"),"Donnez un nom au supplément");return}if(!home&&!desk){flash($("xm"),"Indiquez au moins un montant");return}
+        const x={name,home,desk,perUnit:$("x_unit").checked,active:$("x_on").checked,pages:$$("[data-xp]").filter(c=>c.checked).map(c=>c.dataset.xp),products:$$("[data-xpr]").filter(c=>c.checked).map(c=>c.dataset.xpr)};
+        const l=[...(S.extras||[])];if(S.editX._i>=0)l[S.editX._i]=x;else l.push(x);try{await saveX(l)}catch(e){flash($("xm"),e.message)}}}
+$("b_apply").onclick=()=>{const h=$("b_home").value,d=$("b_desk").value;$$("[data-f=home]").forEach(i=>{if(h!=="")i.value=h});$$("[data-f=desk]").forEach(i=>{if(d!=="")i.value=d});S.hold=true};
     $("sh_save").onclick=async()=>{const rates={};WIL.forEach(w=>{rates[w.c]={home:+document.querySelector(`[data-sh="${w.c}"][data-f=home]`).value||0,desk:+document.querySelector(`[data-sh="${w.c}"][data-f=desk]`).value||0,on:document.querySelector(`[data-sh="${w.c}"][data-f=on]`).checked}});
-      try{await put("config","shipping",{rates,t:Date.now()});S.hold=false;await loadAdmin();go();flash($("shm"),"Tarifs enregistrés")}catch(e){flash($("shm"),e.message)}}}
+      try{await put("config","shipping",{rates,extras:S.extras||[],t:Date.now()});S.hold=false;await loadAdmin();go();flash($("shm"),"Tarifs enregistrés")}catch(e){flash($("shm"),e.message)}}}
   if(T==="transporteurs"){const collect=()=>{const out={default:$("cr_def").value};CARR.forEach(([k])=>{const c={};$$(`[data-cr="${k}"]`).forEach(i=>{if(i.value.trim())c[i.dataset.f]=i.value.trim()});c.active=document.querySelector(`[data-ca="${k}"]`).checked;if(Object.keys(c).length>1||c.active)out[k]=c});return out};
     $("cr_save").onclick=async()=>{try{await put("config","carriers",collect());S.hold=false;await loadAdmin();go();flash($("crm"),"Enregistré")}catch(e){flash($("crm"),e.message)}};
     $$("[data-ct]").forEach(b=>b.onclick=async()=>{const k=b.dataset.ct,m=$("ctm_"+k);m.textContent="Enregistrement puis test…";try{await put("config","carriers",collect());const r=await API.send("POST","/api/admin/test/"+k);m.textContent=r.ok?"Connexion réussie":"Échec"+(r.http?" (code "+r.http+")":"")+" : "+(r.error||r.hint||"")+(r.reply?" Réponse : "+r.reply:"")+(r.ok?"":(r.host?" ["+r.host+"]":""))}catch(e){m.textContent=e.message}})}

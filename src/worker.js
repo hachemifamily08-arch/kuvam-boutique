@@ -35,6 +35,10 @@ const putDoc = (env, col, id, d) => env.DB.prepare("INSERT INTO docs (col, id, d
 const delDoc = (env, col, id) => env.DB.prepare("DELETE FROM docs WHERE col = ? AND id = ?").bind(col, id).run();
 const listCol = async (env, col, strip) => { const { results } = await env.DB.prepare("SELECT id, data FROM docs WHERE col = ?").bind(col).all(); return results.map(r => { const d = { ...JSON.parse(r.data), id: r.id }; if (strip) for (const k of strip) delete d[k]; return d; }); };
 const rateOf = (rates, c) => ({ ...defRate(c), ...((rates || {})[c] || {}) });
+// Suppléments de livraison (poids / volume) : ajoutés au tarif du transporteur.
+// Une règle s'applique si sa liste de pages est vide ou contient la page de la commande, et pareil pour les produits.
+const extrasFor = (list, src, pid, sh, q) => (list || []).filter(e => e && e.active !== false && (!(e.pages || []).length || e.pages.includes(src)) && (!(e.products || []).length || e.products.includes(pid)))
+  .reduce((a, e) => a + (+(sh === "desk" ? e.desk : e.home) || 0) * (e.perUnit ? q : 1), 0);
 
 /* ---------------- Connexion au tableau de bord ---------------- */
 // Mot de passe : variable ADMIN_PASSWORD sur Cloudflare, sinon créé à la première visite (stocké haché dans la base).
@@ -274,7 +278,8 @@ async function createOrder(req, env, ctx) {
   if (!(w >= 1 && w <= 58)) return bad("Choisissez votre wilaya.");
   if (!commune) return bad("Indiquez votre commune.");
   if (shipType === "home" && !address) return bad("Indiquez votre adresse.");
-  const rt = rateOf(((await getDoc(env, "config", "shipping")) || {}).rates, w);
+  const shipDoc = (await getDoc(env, "config", "shipping")) || {};
+  const rt = rateOf(shipDoc.rates, w);
   if (!rt.on) return bad("Nous ne livrons pas encore cette wilaya.");
   const stock = vi >= 0 ? (unl(vs[vi].stock) ? null : +vs[vi].stock) : (vs.length ? 0 : (unl(p.stock) ? null : +p.stock));
   if (stock !== null && qty > stock) return bad(stock <= 0 ? "Ce produit est en rupture de stock." : `Il ne reste que ${stock} pièce(s).`);
@@ -286,7 +291,10 @@ async function createOrder(req, env, ctx) {
       disc = pr.type === "pct" ? Math.round(sub * (+pr.value) / 100) : Math.min(sub, +pr.value); promo = pr.code;
     }
   }
-  const ship = shipType === "home" ? +rt.home : +rt.desk;
+  const admin0 = await isAdmin(req, env);
+  const src = admin0 && b.source === "manuel" ? "manuel" : String(b.source || "site").slice(0, 80);
+  const shipExtra = extrasFor(shipDoc.extras, src, p.id || b.pid, shipType, qty);
+  const ship = (shipType === "home" ? +rt.home : +rt.desk) + shipExtra;
   // Commande en double (même téléphone, même produit, moins de 15 min) : on renvoie la première.
   const admin = await isAdmin(req, env);
   const dup = admin ? null : await env.DB.prepare("SELECT data FROM docs WHERE col = 'orders' AND json_extract(data, '$.phone') = ? AND json_extract(data, '$.pid') = ? AND updated > ? LIMIT 1").bind(phone, p.id || b.pid, Date.now() - 15 * 60e3).first();
@@ -296,7 +304,7 @@ async function createOrder(req, env, ctx) {
   const channel = admin && b.channel === "manuel" ? "manuel" : /insta|^ig/.test(utm) ? "instagram" : /face|^fb|meta/.test(utm) ? "facebook" : /tiktok|^tt/.test(utm) ? "tiktok" : /snap/.test(utm) ? "snapchat" : /google|^gads/.test(utm) ? "google" : b.fbclid ? "facebook" : b.ttclid ? "tiktok" : b.gclid ? "google" : "direct";
   const t = Date.now(), num = "KV" + t.toString(36).toUpperCase().slice(-6) + Math.random().toString(36).slice(2, 4).toUpperCase();
   const cust = await getDoc(env, "customers", phone);
-  const o = { num, n: ((mx && mx.m) || 0) + 1, channel, conf: "pending", ship: "none", created: t, status: "new", pid: p.id || b.pid, product: p.name, variant: vi >= 0 ? vs[vi].label : "", vi, qty, unit, subtotal: sub, discount: disc, promo, shipping: ship, shipType, total: sub - disc + ship, name, phone, wilayaCode: w, wilaya: WN[w - 1], commune, address: shipType === "home" ? address : "", tracking: "", note: "", stockDone: false, history: [{ s: "new", t }], source: admin && b.source === "manuel" ? "manuel" : String(b.source || "site").slice(0, 80), pageUrl: String(b.pageUrl || "").slice(0, 300), fbclid: String(b.fbclid || "").slice(0, 200), ttclid: String(b.ttclid || "").slice(0, 200), blocked: !!(cust && cust.blocked) };
+  const o = { num, n: ((mx && mx.m) || 0) + 1, channel, conf: "pending", ship: "none", created: t, status: "new", pid: p.id || b.pid, product: p.name, variant: vi >= 0 ? vs[vi].label : "", vi, qty, unit, subtotal: sub, discount: disc, promo, shipping: ship, shipExtra, shipType, total: sub - disc + ship, name, phone, wilayaCode: w, wilaya: WN[w - 1], commune, address: shipType === "home" ? address : "", tracking: "", note: "", stockDone: false, history: [{ s: "new", t }], source: src, pageUrl: String(b.pageUrl || "").slice(0, 300), fbclid: String(b.fbclid || "").slice(0, 200), ttclid: String(b.ttclid || "").slice(0, 200), blocked: !!(cust && cust.blocked) };
   await putDoc(env, "orders", num, o);
   ctx.waitUntil(serverEvents(env, req, o).catch(() => {}));
   return json({ num, total: o.total });
@@ -346,14 +354,14 @@ export default {
       /* --- API publique --- */
       if (path === "/api/public" && m === "GET") {
         const [site, ship, products, reviews] = await Promise.all([getDoc(env, "config", "site"), getDoc(env, "config", "shipping"), listCol(env, "products"), listCol(env, "reviewsPublic")]);
-        return json({ site: site || {}, shipping: (ship || {}).rates || null, products: products.filter(p => p.active !== false), reviews });
+        return json({ site: site || {}, shipping: (ship || {}).rates || null, extras: (ship || {}).extras || [], products: products.filter(p => p.active !== false), reviews });
       }
       if (path.startsWith("/api/product/") && m === "GET") {
         const p = await getDoc(env, "products", decodeURIComponent(path.slice(13)));
         if (!p || p.active === false) return bad("Produit indisponible", 404);
         const [site, ship] = await Promise.all([getDoc(env, "config", "site"), getDoc(env, "config", "shipping")]);
         const rates = {}; for (let c = 1; c <= 58; c++) rates[c] = rateOf((ship || {}).rates, c);
-        return json({ product: { ...p, id: p.id || decodeURIComponent(path.slice(13)) }, rates, wilayas: WN, site: { brand: (site || {}).brand || "Kuvam Décorations", whatsapp: (site || {}).whatsapp || "" } });
+        return json({ product: { ...p, id: p.id || decodeURIComponent(path.slice(13)) }, rates, extras: (ship || {}).extras || [], wilayas: WN, site: { brand: (site || {}).brand || "Kuvam Décorations", whatsapp: (site || {}).whatsapp || "" } });
       }
       if (path === "/api/communes" && m === "GET") {
         const w = parseInt(url.searchParams.get("w"), 10);

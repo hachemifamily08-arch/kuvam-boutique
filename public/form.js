@@ -25,6 +25,7 @@
   fetch("/api/product/" + encodeURIComponent(pid)).then(function (r) { return r.json(); }).then(function (D) {
     if (!D.product) { box.innerHTML = '<p class="kv-err">Ce produit n\'est pas disponible pour le moment.</p>'; return; }
     var p = D.product, vs = (p.variants || []).filter(function (v) { return v && v.label; }), rates = D.rates;
+    var extra = function (sh, q) { return (D.extras || []).filter(function (e) { return e && e.active !== false && (!(e.pages || []).length || e.pages.indexOf(source) >= 0) && (!(e.products || []).length || e.products.indexOf(pid) >= 0); }).reduce(function (a, e) { return a + (+(sh === "desk" ? e.desk : e.home) || 0) * (e.perUnit ? q : 1); }, 0); };
     var out = function (v) { return !unl(v.stock) && +v.stock <= 0; };
     var vi = -1; for (var i = 0; i < vs.length; i++) if (!out(vs[i])) { vi = i; break; }
     var promo = null, started = false;
@@ -42,9 +43,9 @@
     var unit = function () { return vi >= 0 && +vs[vi].price ? +vs[vi].price : +p.price; };
     var calc = function () {
       var q = Math.max(1, parseInt($("kv-qt").value, 10) || 1), w = +$("kv-wi").value, sh = box.querySelector("[name=kv-sh]:checked").value, rt = w ? rates[w] : null;
-      $("kv-ph1").textContent = rt ? fmt(rt.home) : ""; $("kv-ph2").textContent = rt ? fmt(rt.desk) : ""; $("kv-adw").style.display = sh === "home" ? "" : "none";
+      $("kv-ph1").textContent = rt ? fmt(+rt.home + extra("home", q)) : ""; $("kv-ph2").textContent = rt ? fmt(+rt.desk + extra("desk", q)) : ""; $("kv-adw").style.display = sh === "home" ? "" : "none";
       var sub = unit() * q, disc = 0; if (promo && !(promo.min && sub < promo.min)) disc = promo.type === "pct" ? Math.round(sub * promo.value / 100) : Math.min(sub, +promo.value);
-      var ship = rt ? (sh === "home" ? +rt.home : +rt.desk) : 0;
+      var ship = rt ? (sh === "home" ? +rt.home : +rt.desk) + extra(sh, q) : 0;
       $("kv-sum").innerHTML = '<div><span>Produit</span><span>' + fmt(sub) + '</span></div>' + (disc ? '<div><span>Remise</span><span>-' + fmt(disc) + '</span></div>' : "") + '<div><span>Livraison</span><span>' + (rt ? fmt(ship) : "choisissez la wilaya") + '</span></div><div class="kv-tot"><span>Total</span><span>' + fmt(sub - disc + ship) + '</span></div>';
       return { q: q, w: w, sh: sh, total: sub - disc + ship };
     };
