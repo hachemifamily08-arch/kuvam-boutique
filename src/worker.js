@@ -114,13 +114,13 @@ async function diag(r, host, extra) {
     : r.status === 404 ? "Adresse de l'API introuvable (vérifiez l'adresse de la plateforme)."
     : r.status >= 500 ? "Le serveur du transporteur a renvoyé une erreur."
     : (r.status === 0 || !r.status) ? "Pas de réponse." : "";
-  return { ok, http: r.status, host, hint: ok ? "" : hint, reply: ok ? "" : JSON.stringify(d).slice(0, 300) };
+  return { ok, http: r.status, host: r.url || host, redirected: !!r.redirected, hint: ok ? "" : hint, reply: ok ? "" : JSON.stringify(d).slice(0, 300) };
 }
 const split = n => { const p = String(n).trim().split(/\s+/); return [p[0], p.slice(1).join(" ") || p[0]]; };
 const CARRIERS = {
   ecotrack: {
     name: "DHD / Ecotrack",
-    base: c => (c.url || "https://dhd.ecotrack.dz").replace(/\/+$/, ""),
+    base: c => { let u = (c.url || "https://platform.dhd-dz.com").trim().replace(/\/+$/, ""); if (!/^https?:\/\//.test(u)) u = "https://" + u; return /dhd\.ecotrack\.dz/i.test(u) ? "https://platform.dhd-dz.com" : u; },
     h: c => ({ Authorization: "Bearer " + c.token, accept: "application/json" }),
     async send(c, o) {
       const body = { reference: o.num, nom_client: o.name, telephone: o.phone, adresse: o.address || ("Bureau " + o.commune), commune: o.commune, code_wilaya: o.wilayaCode, montant: o.total, type: 1, stop_desk: o.shipType === "desk" ? 1 : 0, produit: prodLine(o), remarque: o.note || "" };

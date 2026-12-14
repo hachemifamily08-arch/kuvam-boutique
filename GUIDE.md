@@ -51,7 +51,7 @@ Chaque modification envoyée sur GitHub est remise en ligne automatiquement.
 
 | Transporteur | Envoi du colis | Étiquette | Suivi | Remarque |
 |---|---|---|---|---|
-| DHD et autres Ecotrack | Oui | Oui | Oui | Pour un autre transporteur Ecotrack, changez seulement l'adresse |
+| DHD et autres Ecotrack | Oui | Oui | Oui | DHD : https://platform.dhd-dz.com. Pour un autre transporteur Ecotrack, changez seulement l'adresse |
 | Yalidine | Oui | Oui | Oui | Livraison au bureau : saisir le code du bureau (stop desk) |
 | ZR Express | Oui | Non (espace ZR) | Oui | Ancienne API Procolis |
 | Noest | Oui | Non (espace Noest) | Non | À valider avec un premier colis de test |
