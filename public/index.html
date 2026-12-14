@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kuvam Décorations — Boutique et tableau de bord</title>
 <meta name="description" content="Kuvam Décorations : meubles, calligraphie islamique et décoration fabriqués à Blida. Livraison dans toute l'Algérie, paiement à la livraison.">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#2E1F16">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kuvam"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
 <style>
@@ -229,6 +235,7 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--cream)}tr.dim{opacity:.5
 .snav nav button.on{background:rgba(201,150,46,.2);color:#fff;font-weight:600}
 .snav svg{width:18px;height:18px;flex:none;opacity:.85}
 .snav .cnt2{margin-left:auto;background:var(--brass);color:var(--ink)}
+.snav .inst{background:var(--brass);color:var(--ink);font-weight:700;margin-bottom:6px}.snav .inst:hover{background:#D9A63F}
 .sfoot{margin-top:auto;border-top:1px solid rgba(255,255,255,.1);padding-top:10px}
 .amain{min-width:0}
 .atop2{position:sticky;top:0;z-index:30;display:flex;gap:14px;align-items:center;padding:12px 28px;background:rgba(242,241,237,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--sand)}
@@ -556,7 +563,7 @@ function admin(){const nNew=S.orders.filter(o=>confOf(o)==="pending").length,nRe
   const badge=k=>k==="commandes"&&nNew?`<em class="cnt2">${nNew}</em>`:k==="avis"&&nRev?`<em class="cnt2">${nRev}</em>`:"";
   return `<div class="ad"><aside class="snav ${S.navOpen?"open":""}" id="snav"><div class="brandbox"><b>${esc(cfg().brand)}</b><small>Tableau de bord</small></div>
   <nav>${NAVG.map(([g,items])=>`${g?`<div class="ngrp">${g}</div>`:""}${items.map(([k,l,i])=>`<button data-tab="${k}" class="${S.tab===k?"on":""}" ${S.tab===k?'aria-current="page"':""}>${svgI(i)}<span>${l}</span>${badge(k)}</button>`).join("")}`).join("")}</nav>
-  <div class="sfoot"><a href="/" target="_blank" rel="noopener" class="sl">${svgI("ext")}<span>Voir la boutique</span></a><button id="logout" class="sl">${svgI("out")}<span>Se déconnecter</span></button></div></aside>
+  <div class="sfoot">${S.installEvt?`<button id="inst" class="sl inst">${svgI("ext")}<span>Installer l'application</span></button>`:""}<a href="/" target="_blank" rel="noopener" class="sl">${svgI("ext")}<span>Voir la boutique</span></a><button id="logout" class="sl">${svgI("out")}<span>Se déconnecter</span></button></div></aside>
   <div class="amain"><div class="atop2"><button class="ghost sm menu" id="navtg" aria-label="Ouvrir le menu">Menu</button><form class="gsearch" id="gsf" role="search"><input id="gq" data-live type="search" placeholder="Rechercher une commande, un client, un téléphone…" value="${esc(S.tab==="commandes"?S.oq:"")}" aria-label="Recherche"></form><span class="who muted">Connecté</span></div>
   <div class="admin">${body()}</div></div></div>`}
 
@@ -874,6 +881,7 @@ function aSettings(){const c=cfg();return `<h1>Réglages</h1><div class="panel" 
 
 function bindAdmin(){$$("[data-tab]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;S.sel=null;S.navOpen=false;go();scrollTo(0,0)});const T=S.tab;
   $("navtg").onclick=()=>{S.navOpen=!S.navOpen;$("snav").classList.toggle("open",S.navOpen)};
+  const ib=$("inst");if(ib)ib.onclick=async()=>{const ev=S.installEvt;if(!ev)return;ev.prompt();try{await ev.userChoice}catch(_){}S.installEvt=null;go()};
   document.querySelector(".amain").addEventListener("click",e=>{if(S.navOpen&&!e.target.closest("#navtg")){S.navOpen=false;$("snav").classList.remove("open")}});
   $("gsf").onsubmit=e=>{e.preventDefault();S.oq=$("gq").value.trim();S.tab="commandes";S.oc="all";S.osh="";S.opage="all";S.osrc="all";S.pg=0;go();scrollTo(0,0)};
   $("logout").onclick=async()=>{try{await API.send("POST","/api/admin/logout")}catch(_){}S.canEdit=false;location.hash="#accueil";loadPublic()};
@@ -929,6 +937,9 @@ document.addEventListener("click",e=>{const c=e.target.closest("[data-cat]");if(
 window.addEventListener("hashchange",()=>{S.hold=false;render();scrollTo(0,0)});
 setInterval(()=>{if(S.canEdit&&!S.hold&&location.hash==="#admin"&&!document.hidden)loadAdmin()},30000);
 
+if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();S.installEvt=e;if(location.hash==="#admin")soon()});
+window.addEventListener("appinstalled",()=>{S.installEvt=null;soon()});
 (async function start(){render();await loadPublic();if(await loadAdmin())go()})();
 }
 

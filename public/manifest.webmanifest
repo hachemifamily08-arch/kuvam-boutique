@@ -1,0 +1,22 @@
+{
+  "name": "Kuvam Décorations – Gestion",
+  "short_name": "Kuvam",
+  "description": "Commandes, produits, livraisons et statistiques de la boutique Kuvam Décorations.",
+  "lang": "fr",
+  "id": "/?app=kuvam",
+  "start_url": "/?app=1#admin",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F2F1ED",
+  "theme_color": "#2E1F16",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Commandes", "url": "/?app=1#admin", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Voir la boutique", "url": "/", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
