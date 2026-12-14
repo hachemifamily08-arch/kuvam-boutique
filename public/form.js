@@ -8,7 +8,7 @@
   var fmt = function (n) { return Math.round(+n || 0).toLocaleString("fr-FR") + " DA"; };
   var unl = function (x) { return x === "" || x == null; };
   var st = document.createElement("style");
-  st.textContent = "#kuvam-form{--kv-accent:#1f4d3f;--kv-line:#e2d9c8;font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1d2a24}" +
+  st.textContent = "#kuvam-form{--kv-accent:#3E2A1E;--kv-line:#DAD4C9;font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1d2a24}" +
     "#kuvam-form *{box-sizing:border-box}#kuvam-form form,#kuvam-form .kv-done{background:#fff;border:1px solid var(--kv-line);border-radius:18px;padding:22px;box-shadow:0 10px 30px rgba(0,0,0,.06)}" +
     "#kuvam-form h3{margin:0 0 4px;font-size:22px}#kuvam-form .kv-price{font-size:24px;font-weight:800;margin:4px 0 6px}#kuvam-form s{opacity:.55;font-size:.75em;margin-left:6px}" +
     "#kuvam-form label{display:block;font-size:14px;font-weight:600;margin:12px 0 4px}#kuvam-form input,#kuvam-form select,#kuvam-form textarea{width:100%;padding:12px;border:1px solid var(--kv-line);border-radius:12px;font:inherit;font-size:16px;background:#fff;color:#1d2a24}" +
@@ -17,7 +17,7 @@
     "#kuvam-form .kv-ship label{display:flex;align-items:center;gap:8px;margin:0;border:1px solid var(--kv-line);border-radius:12px;padding:10px 12px;font-weight:600;cursor:pointer}#kuvam-form .kv-ship input{width:auto}#kuvam-form .kv-ship b{margin-left:auto}" +
     "#kuvam-form .kv-sum{margin-top:14px;border-top:1px solid var(--kv-line);padding-top:8px}#kuvam-form .kv-sum div{display:flex;justify-content:space-between;padding:3px 0}#kuvam-form .kv-tot{font-weight:800;font-size:19px}" +
     "#kuvam-form button[type=submit]{width:100%;margin-top:14px;border:0;border-radius:999px;padding:15px;font:inherit;font-weight:800;font-size:18px;background:var(--kv-accent);color:#fff;cursor:pointer}#kuvam-form button:disabled{opacity:.5}" +
-    "#kuvam-form .kv-err{color:#b4412a;font-weight:600;margin:10px 0 0}#kuvam-form .kv-note{font-size:13px;background:#f6f0e6;border-radius:10px;padding:8px 12px;margin:6px 0}#kuvam-form .kv-done{text-align:center}#kuvam-form .kv-hp{position:absolute;left:-9999px}" +
+    "#kuvam-form .kv-err{color:#b4412a;font-weight:600;margin:10px 0 0}#kuvam-form .kv-note{font-size:13px;background:#E6E1D8;border-radius:10px;padding:8px 12px;margin:6px 0}#kuvam-form .kv-done{text-align:center}#kuvam-form .kv-hp{position:absolute;left:-9999px}" +
     "@media(max-width:480px){#kuvam-form .kv-2{grid-template-columns:1fr}}";
   document.head.appendChild(st);
   box.innerHTML = '<p style="text-align:center;opacity:.7">Chargement du formulaire…</p>';
