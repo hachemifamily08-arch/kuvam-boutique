@@ -133,8 +133,9 @@ const CARRIERS = {
     async track(c, o) {
       const r = await fetch(this.base(c) + "/api/v1/get/tracking/info?tracking=" + encodeURIComponent(o.tracking), { headers: this.h(c) });
       const d = await safeJson(r); if (!r.ok) throw new Error(errMsg(d, r));
-      const a = d.activity || d.data || d; const last = Array.isArray(a) ? a[a.length - 1] : a;
-      return (last && (last.status || last.event || last.remarque)) || JSON.stringify(d).slice(0, 160);
+      const a = d.activity || d.activities || d.history || (d.data && (d.data.activity || d.data)) || d;
+      const list = (Array.isArray(a) ? a : [a]).map(x => typeof x === "string" ? x : x && [x.status, x.action, x.event, x.libelle, x.remarque, x.station, x.detail].filter(Boolean).join(" · ")).filter(Boolean);
+      return list.length ? list : [JSON.stringify(d).slice(0, 160)];
     },
     async communes(c, w) {
       const r = await fetch(this.base(c) + "/api/v1/get/communes?wilaya_id=" + w, { headers: this.h(c) });
@@ -203,6 +204,56 @@ const CARRIERS = {
     async test(c) { if (!c.token) throw new Error("Token manquant."); const r = await fetch("https://backend.maystro-delivery.com/api/stores/orders/?page_size=1", { headers: this.h(c) }); return diag(r, "backend.maystro-delivery.com"); }
   }
 };
+
+
+/* ---------------- Suivi automatique des colis ---------------- */
+// Convertit les étapes du transporteur en statut de livraison Kuvam.
+function shipFromCarrier(steps) {
+  const all = (Array.isArray(steps) ? steps : [steps]).map(x => String(x).toLowerCase());
+  const norm = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const txt = all.map(norm);
+  if (txt.some(t => /retour|retourne|return|rejet|refuse/.test(t))) return "returned";
+  if (txt.some(t => /\blivre(e)?\b|livraison effectuee|encaiss|delivered/.test(t) && !/non livre|en (cours de )?livraison|a livrer|sorti/.test(t))) return "delivered";
+  if (txt.some(t => /station|hub|transit|tri|wilaya|expedi|en (cours de )?livraison|sorti|recu|tentative|report|en route|vers /.test(t))) return "shipped";
+  return null;
+}
+async function serverMoveStock(env, o, dir) {
+  const p = await getDoc(env, "products", o.pid); if (!p) return;
+  const q = (+o.qty || 1) * dir, vs = Array.isArray(p.variants) ? p.variants : [];
+  if (vs.filter(v => v && v.label).length && o.vi >= 0 && vs[o.vi] && !unl(vs[o.vi].stock)) p.variants = vs.map((v, i) => i === o.vi ? { ...v, stock: Math.max(0, +v.stock + q) } : v);
+  else if (!vs.filter(v => v && v.label).length && !unl(p.stock)) p.stock = Math.max(0, +p.stock + q); else return;
+  await putDoc(env, "products", o.pid, p);
+}
+const SHIP_ORDER = { none: 0, created: 1, shipped: 2, delivered: 3, returned: 3 };
+async function syncOrder(env, conf, o) {
+  const C = CARRIERS[o.carrier]; if (!C || !o.tracking || !conf[o.carrier]) return null;
+  const steps = await C.track(conf[o.carrier], o);
+  const list = Array.isArray(steps) ? steps : [String(steps)];
+  const last = String(list[list.length - 1] || "").slice(0, 160);
+  const target = shipFromCarrier(list);
+  const cur = o.ship || ({ delivered: "delivered", returned: "returned", shipped: "created" }[o.status] || "created");
+  const n = { ...o, carrierStatus: last, carrierSteps: list.slice(-12), carrierChecked: Date.now() };
+  if (target && target !== cur && (SHIP_ORDER[target] > SHIP_ORDER[cur] || target === "returned")) {
+    const c = o.conf || "confirmed";
+    n.ship = target; n.conf = c === "pending" || c === "callback" ? "confirmed" : c;
+    n.status = n.conf === "cancelled" ? "cancelled" : target === "delivered" ? "delivered" : target === "returned" ? "returned" : "shipped";
+    n.history = [...(o.history || []), { s: n.status, c: n.conf, sh: target, t: Date.now(), auto: true }];
+    if (target === "returned" && o.stockDone) { await serverMoveStock(env, o, 1); n.stockDone = false; }
+  }
+  delete n.id; await putDoc(env, "orders", o.num, n);
+  return { num: o.num, ship: n.ship || cur, last, changed: n.ship !== o.ship };
+}
+async function syncAll(env, max = 120) {
+  const conf = (await getDoc(env, "config", "carriers")) || {};
+  const { results } = await env.DB.prepare("SELECT data FROM docs WHERE col = 'orders' AND json_extract(data, '$.carrier') IS NOT NULL AND json_extract(data, '$.carrier') != '' AND COALESCE(json_extract(data, '$.ship'), 'created') IN ('created', 'shipped') ORDER BY COALESCE(json_extract(data, '$.carrierChecked'), 0) ASC LIMIT ?").bind(max).all();
+  const out = { checked: 0, changed: 0, errors: 0 };
+  for (const r of results) {
+    const o = JSON.parse(r.data);
+    try { const x = await syncOrder(env, conf, o); if (x) { out.checked++; if (x.changed) out.changed++; } } catch (e) { out.errors++; }
+  }
+  await putDoc(env, "cache", "lastsync", { t: Date.now(), ...out });
+  return out;
+}
 
 /* ---------------- Création d'une commande (prix recalculés côté serveur) ---------------- */
 async function createOrder(req, env, ctx) {
@@ -389,6 +440,8 @@ export default {
           await env.DB.prepare("INSERT INTO files (id, type, body, created) VALUES (?, ?, ?, ?)").bind(id, req.headers.get("content-type") || "image/jpeg", buf, Date.now()).run();
           return json({ url: "/img/" + id });
         }
+        if (parts[0] === "sync" && m === "POST") return json(await syncAll(env, 60));
+        if (parts[0] === "lastsync" && m === "GET") return json((await getDoc(env, "cache", "lastsync")) || {});
         if (["ship", "label", "track", "test"].includes(parts[0])) {
           const conf = (await getDoc(env, "config", "carriers")) || {};
           if (parts[0] === "test") {
@@ -410,7 +463,7 @@ export default {
           const C = CARRIERS[o.carrier]; if (!C || !o.tracking) return bad("Cette commande n'a pas encore été envoyée à un transporteur.");
           if (parts[0] === "label") { const r = await C.label(conf[o.carrier] || {}, o); return r; }
           if (parts[0] === "track") {
-            try { const st = await C.track(conf[o.carrier] || {}, o); await putDoc(env, "orders", o.num, { ...o, carrierStatus: String(st).slice(0, 160), carrierChecked: Date.now() }); return json({ status: st }); }
+            try { const x = await syncOrder(env, conf, o); return json({ status: x ? x.last : "?", ship: x && x.ship, changed: x && x.changed }); }
             catch (e) { return bad(String(e.message || e).slice(0, 300), 502); }
           }
         }
@@ -420,5 +473,9 @@ export default {
     } catch (e) {
       return bad("Erreur du serveur : " + String(e && e.message || e).slice(0, 300), 500);
     }
+  },
+  // Tâche programmée (wrangler.jsonc › triggers) : suivi automatique des colis
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(init(env).then(() => syncAll(env)));
   }
 };

@@ -263,7 +263,7 @@ S.assets={async upload(file){const b=await shrink(file);const r=await fetch("/ap
 async function loadPublic(){try{const d=await API.get("/api/public");S.config=d.site&&Object.keys(d.site).length?d.site:null;S.shipping=d.shipping;if(!S.canEdit){S.products=d.products;S.pub=d.reviews}S.loaded=true;soon()}catch(_){S.loaded=true;soon()}}
 async function loadAdmin(){try{const d=await API.get("/api/admin/all");S.canEdit=true;const c=d.config||{};S.cfg=c;
   S.config=c.site&&Object.keys(c.site).length>1?c.site:S.config;S.shipping=(c.shipping||{}).rates||null;
-  S.products=d.products;S.promos=d.promos;S.pub=d.reviewsPublic;S.orders=d.orders;S.customers=d.customers;S.reviews=d.reviews;S.subs=d.subscribers;S.landings=d.landings;soon();return true}
+  S.products=d.products;S.promos=d.promos;S.pub=d.reviewsPublic;S.orders=d.orders;S.customers=d.customers;S.reviews=d.reviews;S.subs=d.subscribers;S.landings=d.landings;API.get("/api/admin/lastsync").then(x=>{S.lastSync=x}).catch(()=>{});soon();return true}
   catch(e){if(e.status===401)S.canEdit=false;return false}}
 
 /* Pas de re-rendu pendant la saisie d'un formulaire */
@@ -459,7 +459,7 @@ function aOrders(){const all=S.orders,bl=new Set(S.customers.filter(c=>c.blocked
   const pagesOpts=[["site","Boutique"],...S.landings.map(x=>["landing:"+x.id,"/p/"+x.id]),...(all.some(o=>o.source==="manuel")?[["manuel","Saisie manuelle"]]:[])];
   const srcs=[...new Set(all.map(chan))],allChecked=vis.length&&vis.every(o=>S.checked.has(o.id)),def=(S.cfg.carriers||{}).default;
   const sel=S.sel&&S.orders.find(o=>o.id===S.sel);
-  return `<div class="row"><h1>Commandes</h1><div class="row"><button class="ghost" id="oexp">Exporter</button><button class="violet" id="onew">+ Nouvelle commande</button></div></div>
+  return `<div class="row"><h1>Commandes</h1><div class="row"><button class="ghost" id="osync" title="Interroger le transporteur pour les colis en cours">Synchroniser le suivi</button><button class="ghost" id="oexp">Exporter</button><button class="violet" id="onew">+ Nouvelle commande</button></div></div><p class="muted" id="osyncm">Suivi des colis mis à jour automatiquement toutes les 2 heures${S.lastSync&&S.lastSync.t?` · dernière vérification ${dlong(S.lastSync.t)}`:""}.</p>
   <div class="ocards">${cards.map(([t,k,lb])=>{const x=(t==="c"?CONF:SHIP).find(z=>z[0]===k),on=t==="c"?S.oc===k&&!S.osh:S.osh===k,n=all.filter(o=>t==="c"?confOf(o)===k:shipOf(o)===k).length;
     return `<button class="ocard ${on?"on":""}" data-card="${t}:${k}" style="--c:${x[2]};--b:${x[3]}"><span>${lb}</span><b>${n}</b></button>`}).join("")}</div>
   <div class="panel opanel"><div class="otools"><div class="chips">${[["all","Tous"],["pending","En attente"],["confirmed","Confirmé"],["cancelled","Annulé"],["callback","Rappel"]].map(([k,lb])=>`<button class="chip ${S.oc===k&&!S.osh?"on":""}" data-oc="${k}">${lb}</button>`).join("")}
@@ -477,7 +477,7 @@ function aOrders(){const all=S.orders,bl=new Set(S.customers.filter(c=>c.blocked
 
 function orderDetail(o){const blocked=(S.customers.find(c=>c.id===o.phone)||{}).blocked,prev=S.orders.filter(x=>x.phone===o.phone&&x.id!==o.id),cc=S.cfg.carriers||{};
   const act=CARR.filter(([k])=>cc[k]&&cc[k].active!==false);
-  const carrierBox=o.carrier?`<div class="note"><b>${esc(carrName(o.carrier))}</b> · suivi <b>${esc(o.tracking)}</b>${o.carrierStatus?`<br>Dernier statut : ${esc(o.carrierStatus)}`:""}</div><div class="actions" style="margin-top:8px"><a class="btn sm ghostl" href="/api/admin/label/${encodeURIComponent(o.num)}" target="_blank" rel="noopener">Étiquette (bordereau)</a><button type="button" class="ghost sm" id="otk">Actualiser le suivi</button></div>`
+  const carrierBox=o.carrier?`<div class="note"><b>${esc(carrName(o.carrier))}</b> · suivi <b>${esc(o.tracking)}</b>${o.carrierStatus?`<br>Dernier statut : ${esc(o.carrierStatus)}`:""}${o.carrierChecked?`<br><small>Vérifié ${dlong(o.carrierChecked)}</small>`:""}</div>${(o.carrierSteps||[]).length?`<ul class="hist">${o.carrierSteps.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}<div class="actions" style="margin-top:8px"><a class="btn sm ghostl" href="/api/admin/label/${encodeURIComponent(o.num)}" target="_blank" rel="noopener">Étiquette (bordereau)</a><button type="button" class="ghost sm" id="otk">Actualiser le suivi</button></div>`
     :act.length?`<div class="grid2"><div><label for="ocar">Transporteur</label><select id="ocar">${act.map(([k,n])=>`<option value="${k}" ${cc.default===k?"selected":""}>${esc(n)}</option>`).join("")}</select></div><div><label for="osd">Code bureau (stop desk) ${o.shipType==="desk"?"(requis)":"(facultatif)"}</label><input id="osd"></div></div><label for="ocid">ID commune Maystro (seulement pour Maystro)</label><input id="ocid" inputmode="numeric"><div class="actions"><button type="button" id="oship">Envoyer au transporteur</button></div>`
     :`<p class="muted">Configurez un transporteur dans l'onglet Transporteurs pour envoyer les colis automatiquement.</p>`;
   return `<div class="row"><h2>Commande ${esc(onum(o))} <small class="muted">${esc(o.num)}</small></h2><button class="ghost sm" id="odc">Fermer</button></div>
@@ -493,7 +493,7 @@ function orderDetail(o){const blocked=(S.customers.find(c=>c.id===o.phone)||{}).
   <label for="ono">Note interne (envoyée au transporteur comme remarque)</label><textarea id="ono" rows="3">${esc(o.note)}</textarea>
   <div class="actions"><button type="button" id="osv">Enregistrer</button><button type="button" class="ghost" id="obl">${blocked?"Débloquer le client":"Bloquer ce client"}</button><button type="button" class="danger" id="odel">Supprimer</button><span class="msg" id="om"></span></div>
   <p class="muted" style="margin-top:10px">Le stock baisse quand la commande passe en « Confirmé » et remonte si elle est annulée ou retournée.</p>
-  <h3 style="margin-top:16px">Historique</h3><ul class="hist">${(o.history||[]).map(h=>`<li>${h.c?`${esc(stLabel(CONF,h.c))} · ${esc(stLabel(SHIP,h.sh||"none"))}`:pill(h.s)} — ${dlong(h.t)}</li>`).join("")}</ul></form>`}
+  <h3 style="margin-top:16px">Historique</h3><ul class="hist">${(o.history||[]).map(h=>`<li>${h.auto?"<small>(auto)</small> ":""}${h.c?`${esc(stLabel(CONF,h.c))} · ${esc(stLabel(SHIP,h.sh||"none"))}`:pill(h.s)} — ${dlong(h.t)}</li>`).join("")}</ul></form>`}
 
 function newOrderModal(){const ps=S.products.filter(p=>p.active!==false);
   return `<div class="drawer" id="nwo"><div class="dpanel"><div class="row"><h2>Nouvelle commande</h2><button class="ghost sm" id="nwc">Fermer</button></div>
@@ -555,6 +555,8 @@ function bindOrders(){
     try{await setStatus(o,sel.dataset.ps==="conf"?{conf:sel.value}:{ship:sel.value});S.hold=false;await loadAdmin();go()}catch(e){alertBox(e.message);go()}}});
   $$("[data-o]").forEach(r=>r.onclick=e=>{if(e.target.closest("input,select,button,a"))return;S.sel=r.dataset.o;go()});
   $("oexp").onclick=()=>downloadCSV(ordersFiltered());
+  $("osync").onclick=async()=>{const b=$("osync");b.disabled=true;$("osyncm").textContent="Interrogation du transporteur…";
+    try{const r=await API.send("POST","/api/admin/sync");S.lastSync={t:Date.now()};await loadAdmin();go();alertBox(`${r.checked} colis vérifié(s), ${r.changed} statut(s) mis à jour`+(r.errors?`, ${r.errors} erreur(s)`:""))}catch(e){b.disabled=false;$("osyncm").textContent=e.message}};
   $("onew").onclick=()=>{S.newO=true;go()};
   const picked=()=>S.orders.filter(o=>S.checked.has(o.id));
   const bc=$("bconf");if(bc)bc.onclick=async()=>{bc.disabled=true;for(const o of picked())if(confOf(o)!=="confirmed")await setStatus(o,{conf:"confirmed"});S.checked.clear();await loadAdmin();go()};
