@@ -136,6 +136,13 @@ const CARRIERS = {
       const a = d.activity || d.data || d; const last = Array.isArray(a) ? a[a.length - 1] : a;
       return (last && (last.status || last.event || last.remarque)) || JSON.stringify(d).slice(0, 160);
     },
+    async communes(c, w) {
+      const r = await fetch(this.base(c) + "/api/v1/get/communes?wilaya_id=" + w, { headers: this.h(c) });
+      if (!r.ok) throw new Error("communes " + r.status);
+      const d = await safeJson(r); const arr = Array.isArray(d) ? d : Array.isArray(d.data) ? d.data : Object.values(d || {});
+      return arr.filter(x => x && typeof x === "object").map(x => ({ name: String(x.nom || x.name || x.commune || "").trim(), desk: !!(+x.has_stop_desk || x.has_stop_desk === true || +x.stop_desk) }))
+        .filter(x => x.name && (!x.wilaya_id || +x.wilaya_id === +w)).sort((a, b) => a.name.localeCompare(b.name, "fr"));
+    },
     async test(c) { if (!c.token) throw new Error("Jeton API manquant."); const r = await fetch(this.base(c) + "/api/v1/get/wilayas", { headers: this.h(c) }); return diag(r, this.base(c)); }
   },
   yalidine: {
@@ -292,6 +299,20 @@ export default {
         const [site, ship] = await Promise.all([getDoc(env, "config", "site"), getDoc(env, "config", "shipping")]);
         const rates = {}; for (let c = 1; c <= 58; c++) rates[c] = rateOf((ship || {}).rates, c);
         return json({ product: { ...p, id: p.id || decodeURIComponent(path.slice(13)) }, rates, wilayas: WN, site: { brand: (site || {}).brand || "Kuvam Décorations", whatsapp: (site || {}).whatsapp || "" } });
+      }
+      if (path === "/api/communes" && m === "GET") {
+        const w = parseInt(url.searchParams.get("w"), 10);
+        if (!(w >= 1 && w <= 58)) return bad("Wilaya invalide");
+        const conf = (await getDoc(env, "config", "carriers")) || {};
+        const k = ["ecotrack"].find(x => conf[x] && conf[x].active !== false && conf[x].token && (conf.default === x || !conf.default)) || (conf.ecotrack && conf.ecotrack.token ? "ecotrack" : null);
+        if (!k) return json({ communes: [] });
+        const cached = await getDoc(env, "cache", "communes-" + k + "-" + w);
+        if (cached && cached.t > Date.now() - 7 * 864e5 && cached.list && cached.list.length) return json({ communes: cached.list, carrier: k });
+        try {
+          const list = await CARRIERS[k].communes(conf[k], w);
+          if (list.length) await putDoc(env, "cache", "communes-" + k + "-" + w, { t: Date.now(), list });
+          return json({ communes: list, carrier: k });
+        } catch (e) { return json({ communes: (cached && cached.list) || [], error: String(e.message || e).slice(0, 100) }); }
       }
       if (path === "/api/promo" && m === "GET") {
         const code = String(url.searchParams.get("code") || "").toUpperCase().replace(/[^A-Z0-9_-]/g, "");

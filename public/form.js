@@ -32,7 +32,7 @@
     box.innerHTML = '<form novalidate><h3>Commander maintenant</h3><div class="kv-price" id="kv-pp"></div><div class="kv-note">Paiement en espèces à la livraison.</div>' +
       (vs.length ? '<label>' + esc(p.optName || "Option") + '</label><div class="kv-opts">' + vs.map(function (v, i) { return '<button type="button" class="kv-opt" data-v="' + i + '"' + (out(v) ? " disabled" : "") + '>' + esc(v.label) + '</button>'; }).join("") + '</div>' : "") +
       '<div class="kv-2"><div><label for="kv-fn">Nom et prénom</label><input id="kv-fn" autocomplete="name"></div><div><label for="kv-ph">Téléphone</label><input id="kv-ph" type="tel" autocomplete="tel" placeholder="05XX XX XX XX"></div></div>' +
-      '<div class="kv-2"><div><label for="kv-wi">Wilaya</label><select id="kv-wi"><option value="">Choisir</option>' + D.wilayas.map(function (n, i) { return rates[i + 1].on ? '<option value="' + (i + 1) + '">' + String(i + 1).padStart(2, "0") + " - " + esc(n) + '</option>' : ""; }).join("") + '</select></div><div><label for="kv-cm">Commune</label><input id="kv-cm"></div></div>' +
+      '<div class="kv-2"><div><label for="kv-wi">Wilaya</label><select id="kv-wi"><option value="">Choisir</option>' + D.wilayas.map(function (n, i) { return rates[i + 1].on ? '<option value="' + (i + 1) + '">' + String(i + 1).padStart(2, "0") + " - " + esc(n) + '</option>' : ""; }).join("") + '</select></div><div><label for="kv-cm">Commune</label><div id="kv-cmw"><input id="kv-cm" placeholder="Choisissez la wilaya"></div></div></div>' +
       '<label>Livraison</label><div class="kv-2 kv-ship"><label><input type="radio" name="kv-sh" value="home" checked> À domicile <b id="kv-ph1"></b></label><label><input type="radio" name="kv-sh" value="desk"> Au bureau <b id="kv-ph2"></b></label></div>' +
       '<div id="kv-adw"><label for="kv-ad">Adresse</label><input id="kv-ad"></div>' +
       '<div class="kv-2"><div><label for="kv-qt">Quantité</label><input id="kv-qt" type="number" min="1" value="1" inputmode="numeric"></div><div><label for="kv-pc">Code promo</label><input id="kv-pc" autocapitalize="characters"></div></div>' +
@@ -53,6 +53,20 @@
       $("kv-pp").innerHTML = fmt(unit()) + (pct && unit() === +p.price ? "<s>" + fmt(p.compare) + "</s>" : "");
       $("kv-go").disabled = vs.length ? vi < 0 : (!unl(p.stock) && +p.stock <= 0); calc();
     };
+    var cmList = [];
+    var drawCm = function () {
+      var sh = box.querySelector("[name=kv-sh]:checked").value, prev = $("kv-cm").value;
+      if (!cmList.length) { if ($("kv-cm").tagName !== "INPUT") $("kv-cmw").innerHTML = '<input id="kv-cm" value="' + esc(prev) + '">'; return; }
+      var l = sh === "desk" && cmList.some(function (c) { return c.desk; }) ? cmList.filter(function (c) { return c.desk; }) : cmList;
+      $("kv-cmw").innerHTML = '<select id="kv-cm"><option value="">Choisir la commune</option>' + l.map(function (c) { return '<option' + (c.name === prev ? " selected" : "") + '>' + esc(c.name) + '</option>'; }).join("") + '</select>';
+    };
+    $("kv-wi").addEventListener("change", function () {
+      cmList = []; var w = $("kv-wi").value;
+      $("kv-cmw").innerHTML = '<input id="kv-cm" placeholder="Chargement des communes…" disabled>';
+      (w ? fetch("/api/communes?w=" + w).then(function (r) { return r.json(); }).then(function (d) { cmList = d.communes || []; }).catch(function () {}) : Promise.resolve())
+        .then(function () { $("kv-cmw").innerHTML = '<input id="kv-cm" placeholder="Votre commune">'; drawCm(); });
+    });
+    box.querySelectorAll("[name=kv-sh]").forEach(function (r) { r.addEventListener("change", drawCm); });
     box.querySelectorAll("[data-v]").forEach(function (b) { b.onclick = function () { vi = +b.getAttribute("data-v"); showVar(); }; });
     box.querySelector("form").addEventListener("input", function () { calc(); if (!started) { started = true; window.kvTrack && kvTrack("start", { id: pid, name: p.name, value: unit() }); } });
     $("kv-pc").addEventListener("change", function () {

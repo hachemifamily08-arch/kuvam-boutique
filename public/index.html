@@ -303,7 +303,7 @@ function product(p){const c=cfg(),im=imgs(p),vs=vars(p),r=ratingOf(p.id),revs=S.
   <div><label for="wi">Wilaya</label><select id="wi"><option value="">Choisir</option>${WIL.filter(w=>rate(w.c).on).map(w=>`<option value="${w.c}">${String(w.c).padStart(2,"0")} - ${esc(w.n)}</option>`).join("")}</select></div></div>
   <label>Mode de livraison</label><div class="ship"><label><input type="radio" name="sh" value="home" checked> À domicile <b id="phome"></b></label><label><input type="radio" name="sh" value="desk"> Au bureau <b id="pdesk"></b></label></div>
   <div class="grid2"><div><label for="fn">Nom et prénom</label><input id="fn" autocomplete="name"></div><div><label for="ph">Téléphone</label><input id="ph" type="tel" autocomplete="tel" placeholder="05XX XX XX XX"></div></div>
-  <label for="cm">Commune</label><input id="cm">
+  <label for="cm">Commune</label><div id="cmw"><input id="cm" placeholder="Choisissez d'abord la wilaya"></div>
   <div id="adw"><label for="ad">Adresse</label><textarea id="ad" rows="2"></textarea></div>
   <label for="pc">Code promo</label><div class="row"><input id="pc" autocapitalize="characters"><button type="button" class="ghost" id="pcb">Appliquer</button></div><small class="msg" id="pcm"></small>
   <input id="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px">
@@ -328,7 +328,15 @@ function bindProduct(p){const vs=vars(p),out=v=>!unl(v.stock)&&+v.stock<=0;let v
     const s=stockNow();$("stk").textContent=s===null?"En stock":s<=0?"Rupture de stock":s<=5?`Plus que ${s} en stock`:"En stock";
     $("stk").className="stock"+(s!==null&&s<=0?" no":s!==null&&s<=5?" low":"");$("osb").disabled=s!==null&&s<=0;calc()};
   $$("[data-v]").forEach(b=>b.onclick=()=>{vi=+b.dataset.v;showVar()});
-  ["qt","wi","cm"].forEach(id=>$(id).addEventListener("input",calc));$$("[name=sh]").forEach(r=>r.onchange=calc);
+  ["qt","wi","cm"].forEach(id=>$(id).addEventListener("input",calc));
+  let cmList=[];const drawCm=()=>{const sh=(document.querySelector('[name=sh]:checked')||{}).value,prev=$("cm").value;
+    if(!cmList.length){if($("cm").tagName!=="INPUT")$("cmw").innerHTML=`<input id="cm" value="${esc(prev)}">`;return}
+    const l=sh==="desk"&&cmList.some(c=>c.desk)?cmList.filter(c=>c.desk):cmList;
+    $("cmw").innerHTML=`<select id="cm"><option value="">Choisir la commune</option>${l.map(c=>`<option ${c.name===prev?"selected":""}>${esc(c.name)}</option>`).join("")}</select>`};
+  $("wi").addEventListener("change",async()=>{cmList=[];const w=$("wi").value;$("cmw").innerHTML=`<input id="cm" placeholder="Chargement des communes…" disabled>`;
+    if(w){try{cmList=(await API.get("/api/communes?w="+w)).communes||[]}catch(_){}}
+    $("cmw").innerHTML=`<input id="cm" placeholder="Votre commune">`;drawCm()});
+  $$("[name=sh]").forEach(r=>r.onchange=()=>{calc();drawCm()});
   $("of").addEventListener("input",()=>{if(!started){started=true;kv("start",{id:p.id,name:p.name,value:unit()})}});
   $$("[data-g]").forEach(b=>b.onclick=()=>{const g=$("gal");g.scrollTo({left:g.clientWidth*(+b.dataset.g),behavior:"smooth"})});
   $("pcb").onclick=async()=>{const code=$("pc").value.trim(),m=$("pcm");promo=null;if(!code){m.textContent="";calc();return}
