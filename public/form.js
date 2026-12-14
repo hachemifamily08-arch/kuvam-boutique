@@ -83,7 +83,7 @@
       if (k.sh === "home" && !$("kv-ad").value.trim()) return err("Indiquez votre adresse.");
       err(""); var b = $("kv-go"); b.disabled = true; b.textContent = "Envoi en cours…";
       var clk = window.kvClick ? kvClick() : {};
-      fetch("/api/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pid: pid, vi: vi, qty: k.q, name: $("kv-fn").value, phone: ph, wilayaCode: k.w, commune: $("kv-cm").value, address: $("kv-ad").value, shipType: k.sh, promo: promo ? promo.code : "", source: source, pageUrl: location.href, fbclid: clk.fbclid, ttclid: clk.ttclid, website: $("kv-hp").value }) })
+      fetch("/api/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pid: pid, vi: vi, qty: k.q, name: $("kv-fn").value, phone: ph, wilayaCode: k.w, commune: $("kv-cm").value, address: $("kv-ad").value, shipType: k.sh, promo: promo ? promo.code : "", source: source, pageUrl: location.href, fbclid: clk.fbclid, ttclid: clk.ttclid, utm: clk.utm, website: $("kv-hp").value }) })
         .then(function (r) { return r.json().then(function (d) { return [r.ok, d]; }); })
         .then(function (x) {
           if (!x[0]) { b.disabled = false; b.textContent = "Confirmer la commande"; return err(x[1].error || "Envoi impossible, réessayez."); }

@@ -164,6 +164,28 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--cream)}tr.dim{opacity:.5
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--cream);padding:12px 18px;border-radius:12px;z-index:99;max-width:90vw}
 label.btn{display:inline-block}
 </style>
+<style>
+.violet{background:#6d5ce8;color:#fff}
+.ocards{display:flex;gap:12px;overflow-x:auto;padding:4px 2px 12px;margin:16px 0 6px;scroll-snap-type:x proximity}
+.ocard{flex:0 0 160px;text-align:left;border:1px solid var(--b);background:linear-gradient(135deg,#fff 45%,var(--b));border-radius:16px;padding:14px 16px;color:var(--ink);scroll-snap-align:start}
+.ocard span{display:block;color:var(--c);font-size:15px;font-weight:700}.ocard b{font-size:28px;display:block;margin-top:2px}
+.ocard.on{outline:3px solid var(--c);outline-offset:-1px}
+.opanel{padding:0;overflow:hidden}
+.otools{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 16px;align-items:center}
+.otools .chips{align-items:center}
+.mini{width:auto;padding:7px 12px;font-size:14px;border-radius:999px}
+.osearch{width:300px;max-width:100%;padding:9px 12px;font-size:15px}
+.bulk,.hintbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 16px;background:#f1efff;color:#4b3fb3;font-size:14px}
+.otable th{background:#f7f8fa;white-space:nowrap;font-size:12px}
+.otable td{font-size:14px;padding:12px 10px}
+.otable input[type=checkbox]{width:18px;height:18px}
+.nw{white-space:nowrap}
+.psel{width:auto;border:0;border-radius:999px;padding:5px 10px;font-size:13px;font-weight:700;cursor:pointer}
+.pager{padding:12px 16px;margin:0}
+.drawer{position:fixed;inset:0;background:rgba(20,25,22,.45);z-index:60;display:flex;justify-content:flex-end}
+.dpanel{background:var(--white);width:min(760px,100%);height:100%;overflow:auto;padding:22px 22px 60px;box-shadow:-10px 0 40px rgba(0,0,0,.15)}
+.dpanel h2 small{font-size:13px;font-weight:400}
+</style>
 <script>
 new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true});
 {
@@ -195,7 +217,7 @@ const PXF=[["metaPixel","Meta : identifiant du pixel","text"],["metaToken","Meta
 
 /* ================= État et petits outils ================= */
 const S={db:null,assets:null,canEdit:false,config:null,shipping:null,products:[],promos:[],pub:[],orders:[],customers:[],reviews:[],subs:[],landings:[],cfg:{},
-  tab:"accueil",cat:"",q:"",sort:"order",promoOnly:false,inStock:false,pmin:"",pmax:"",ofilter:"all",oq:"",period:"30",sel:null,editP:null,editL:null,hold:false,lastNum:"",loaded:false};
+  tab:"accueil",cat:"",q:"",sort:"order",promoOnly:false,inStock:false,pmin:"",pmax:"",ofilter:"all",oq:"",oc:"all",osh:"",opage:"all",osrc:"all",osort:"desc",pg:0,checked:new Set(),newO:false,period:"30",sel:null,editP:null,editL:null,hold:false,lastNum:"",loaded:false};
 const $=id=>document.getElementById(id);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -351,7 +373,7 @@ function bindProduct(p){const vs=vars(p),out=v=>!unl(v.stock)&&+v.stock<=0;let v
     const s=stockNow();if(s!==null&&k.q>s)return err(`Il ne reste que ${s} pièce(s).`);
     err("");const b=$("osb");b.disabled=true;b.textContent="Envoi en cours…";
     const clk=window.kvClick?window.kvClick():{};let res;
-    try{res=await API.send("POST","/api/orders",{pid:p.id,vi,qty:k.q,name:v("fn"),phone:ph,wilayaCode:k.w,commune:v("cm"),address:v("ad"),shipType:k.sh,promo:promo?promo.code:"",source:"site",pageUrl:location.href,fbclid:clk.fbclid,ttclid:clk.ttclid,website:$("hp").value})}
+    try{res=await API.send("POST","/api/orders",{pid:p.id,vi,qty:k.q,name:v("fn"),phone:ph,wilayaCode:k.w,commune:v("cm"),address:v("ad"),shipType:k.sh,promo:promo?promo.code:"",source:"site",pageUrl:location.href,fbclid:clk.fbclid,ttclid:clk.ttclid,utm:clk.utm,website:$("hp").value})}
     catch(x){b.disabled=false;b.textContent="Confirmer la commande";return err(x.message||"La commande n'a pas pu être envoyée. Réessayez ou appelez-nous.")}
     if(!res.duplicate)kv("buy",{id:p.id,name:p.name,value:res.total},res.num);
     S.hold=false;S.lastNum=res.num;
@@ -392,7 +414,7 @@ function bindLogin(){let setup=false;
     try{await API.send("POST",setup?"/api/admin/setup":"/api/admin/login",{password:pw});S.hold=false;await loadAdmin();go()}catch(x){$("lerr").textContent=x.message}}}
 
 /* ================= Tableau de bord ================= */
-function admin(){const nNew=S.orders.filter(o=>o.status==="new").length,nRev=S.reviews.length;
+function admin(){const nNew=S.orders.filter(o=>(o.conf||(o.status==="new"?"pending":""))==="pending").length,nRev=S.reviews.length;
   const body={accueil:aHome,commandes:aOrders,produits:aProducts,landings:aLandings,clients:aClients,promos:aPromos,livraison:aShip,transporteurs:aCarriers,pixels:aPixels,avis:aReviews,reglages:aSettings}[S.tab]||aHome;
   return `<div class="atop"><a class="logo" href="#accueil">${esc(cfg().brand)}</a><div class="row"><a href="#accueil" class="btn sm ghostl">Voir la boutique</a><button class="ghost sm" id="logout">Se déconnecter</button></div></div><div class="admin"><div class="tabs">${TABS.map(([k,l])=>`<button data-tab="${k}" class="${S.tab===k?"on":""}">${l}${k==="commandes"&&nNew?`<em class="cnt2">${nNew}</em>`:""}${k==="avis"&&nRev?`<em class="cnt2">${nRev}</em>`:""}</button>`).join("")}</div>${body()}</div>`}
 
@@ -412,57 +434,138 @@ function aHome(){const os=S.orders.filter(inPeriod),by=s=>os.filter(o=>o.status=
   <div class="panel"><h3>Produits les plus commandés</h3>${hbars(agg(os,o=>o.product,o=>+o.qty||1))}<h3 style="margin-top:18px">Provenance des commandes</h3>${hbars(agg(os,o=>srcName(o.source),()=>1))}</div></div>
   <div class="side"><div class="panel"><h3>Wilayas</h3>${hbars(agg(os,o=>o.wilaya,()=>1))}</div>${low.length?`<div class="panel"><h3>Stock faible</h3>${low.map(p=>`<p>${esc(p.name)} : <b>${stockOf(p)}</b> restant(s)</p>`).join("")}</div>`:"<div></div>"}</div>`}
 
-function aOrders(){const q=S.oq.toLowerCase(),n=s=>S.orders.filter(o=>s==="all"||o.status===s).length,bl=new Set(S.customers.filter(c=>c.blocked).map(c=>c.id));
-  const l=S.orders.filter(o=>(S.ofilter==="all"||o.status===S.ofilter)&&(!q||(o.num+" "+o.name+" "+o.phone+" "+o.product+" "+o.wilaya+" "+(o.tracking||"")).toLowerCase().includes(q))).sort((a,b)=>b.created-a.created);
-  const sel=S.sel&&S.orders.find(o=>o.id===S.sel),def=(S.cfg.carriers||{}).default,toShip=S.orders.filter(o=>o.status==="confirmed"&&!o.carrier).length;
-  return `<div class="row"><h1>Commandes</h1><div class="row">${def&&toShip?`<button class="sm" id="bulk">Envoyer les ${toShip} confirmée(s) à ${esc(carrName(def))}</button>`:""}<button class="ghost sm" id="csv">Copier en CSV (Excel)</button><span class="msg" id="csvm"></span></div></div>
-  <div class="chips" style="margin:14px 0">${[["all","Toutes"],...STATUSES].map(([k,lb])=>`<button class="chip ${S.ofilter===k?"on":""}" data-of="${k}">${lb} (${n(k)})</button>`).join("")}</div>
-  <input id="oq" data-live type="search" placeholder="Rechercher : numéro, nom, téléphone, produit, wilaya, suivi" value="${esc(S.oq)}" style="margin-bottom:14px">
-  <div id="od">${sel?orderDetail(sel):""}</div>
-  <div class="panel"><table class="stack"><thead><tr><th>N°</th><th>Date</th><th>Client</th><th>Produit</th><th>Wilaya</th><th>Total</th><th>Statut</th></tr></thead><tbody>
-  ${l.map(o=>`<tr class="click" data-o="${esc(o.id)}"><td><b>${esc(o.num)}</b>${o.carrier?`<br><small>${esc(carrName(o.carrier))}</small>`:""}</td><td>${dateFr(o.created)}</td><td>${esc(o.name)}${bl.has(o.phone)||o.blocked?`<span class="warn">Bloqué</span>`:""}<br><small>${esc(o.phone)}</small></td><td>${esc(o.product)}${o.variant?" · "+esc(o.variant):""} × ${+o.qty||1}</td><td>${esc(o.wilaya)}</td><td>${fmt(o.total)}</td><td>${pill(o.status)}</td></tr>`).join("")||`<tr><td colspan="7">Aucune commande pour le moment.</td></tr>`}</tbody></table></div>`}
+/* ---- Commandes : confirmation et livraison séparées ---- */
+const CONF=[["pending","En attente","#a8790f","#fff4d6"],["confirmed","Confirmé","#1f7a4d","#e1f4e8"],["callback","Rappel","#2f6fb0","#e3eefb"],["cancelled","Annulé","#c0392b","#fde6e3"]];
+const SHIP=[["none","Non défini","#5f6672","#eef0f3"],["created","Créé","#0f8576","#d9f5f0"],["shipped","En livraison","#3a62b0","#e3ebfb"],["delivered","Livré","#6447d1","#ebe6fd"],["returned","Retourné","#cf5f22","#fdebe0"]];
+const confOf=o=>o.conf||({confirmed:"confirmed",shipped:"confirmed",delivered:"confirmed",returned:"confirmed",cancelled:"cancelled"}[o.status]||"pending");
+const shipOf=o=>o.ship||({delivered:"delivered",returned:"returned",shipped:o.carrier?"created":"shipped"}[o.status]||(o.carrier?"created":"none"));
+const legacyOf=(c,s)=>c==="cancelled"?"cancelled":s==="delivered"?"delivered":s==="returned"?"returned":(s==="created"||s==="shipped")?"shipped":c==="confirmed"?"confirmed":"new";
+const CHN={facebook:"Facebook",instagram:"Instagram",tiktok:"TikTok",snapchat:"Snapchat",google:"Google",direct:"Direct",manuel:"Saisie manuelle"};
+const chan=o=>o.channel||(o.fbclid?"facebook":o.ttclid?"tiktok":"direct");
+const onum=o=>o.n?"#"+o.n:o.num;
+const dlong=t=>{const d=new Date(t);return d.toLocaleDateString("fr-FR",{day:"numeric",month:"short"})+" à "+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})};
+const stLabel=(L,k)=>(L.find(z=>z[0]===k)||L[0])[1];
+const pillSel=(kind,o)=>{const L=kind==="conf"?CONF:SHIP,v=kind==="conf"?confOf(o):shipOf(o),x=L.find(z=>z[0]===v)||L[0];
+  return `<select class="psel" data-ps="${kind}" data-id="${esc(o.id)}" style="color:${x[2]};background:${x[3]}" aria-label="${kind==="conf"?"Confirmation":"Livraison"} ${esc(onum(o))}">${L.map(([k,l])=>`<option value="${k}" ${k===v?"selected":""}>${l}</option>`).join("")}</select>`};
+const PER=50;
+function ordersFiltered(){const q=S.oq.toLowerCase().trim();
+  const l=S.orders.filter(o=>(S.oc==="all"||confOf(o)===S.oc)&&(!S.osh||shipOf(o)===S.osh)&&(S.opage==="all"||(o.source||"site")===S.opage)&&(S.osrc==="all"||chan(o)===S.osrc)
+    &&(!q||[onum(o),o.num,o.name,o.phone,o.product,o.wilaya,o.commune,o.tracking||"",dlong(o.created)].join(" ").toLowerCase().includes(q)));
+  return l.sort((a,b)=>S.osort==="asc"?a.created-b.created:b.created-a.created)}
+
+function aOrders(){const all=S.orders,bl=new Set(S.customers.filter(c=>c.blocked).map(c=>c.id));
+  const cards=[["c","pending","En attente"],["c","confirmed","Confirmé"],["c","callback","Rappel"],["c","cancelled","Annulé"],["s","shipped","En livraison"],["s","delivered","Livré"],["s","returned","Retourné"]];
+  const l=ordersFiltered(),pages=Math.max(1,Math.ceil(l.length/PER));if(S.pg>=pages)S.pg=pages-1;const vis=l.slice(S.pg*PER,S.pg*PER+PER);
+  const pagesOpts=[["site","Boutique"],...S.landings.map(x=>["landing:"+x.id,"/p/"+x.id]),...(all.some(o=>o.source==="manuel")?[["manuel","Saisie manuelle"]]:[])];
+  const srcs=[...new Set(all.map(chan))],allChecked=vis.length&&vis.every(o=>S.checked.has(o.id)),def=(S.cfg.carriers||{}).default;
+  const sel=S.sel&&S.orders.find(o=>o.id===S.sel);
+  return `<div class="row"><h1>Commandes</h1><div class="row"><button class="ghost" id="oexp">Exporter</button><button class="violet" id="onew">+ Nouvelle commande</button></div></div>
+  <div class="ocards">${cards.map(([t,k,lb])=>{const x=(t==="c"?CONF:SHIP).find(z=>z[0]===k),on=t==="c"?S.oc===k&&!S.osh:S.osh===k,n=all.filter(o=>t==="c"?confOf(o)===k:shipOf(o)===k).length;
+    return `<button class="ocard ${on?"on":""}" data-card="${t}:${k}" style="--c:${x[2]};--b:${x[3]}"><span>${lb}</span><b>${n}</b></button>`}).join("")}</div>
+  <div class="panel opanel"><div class="otools"><div class="chips">${[["all","Tous"],["pending","En attente"],["confirmed","Confirmé"],["cancelled","Annulé"],["callback","Rappel"]].map(([k,lb])=>`<button class="chip ${S.oc===k&&!S.osh?"on":""}" data-oc="${k}">${lb}</button>`).join("")}
+    <select id="opage" class="mini" aria-label="Page de vente"><option value="all">Page de vente</option>${pagesOpts.map(([k,lb])=>`<option value="${esc(k)}" ${S.opage===k?"selected":""}>${esc(lb)}</option>`).join("")}</select>
+    <select id="osrc" class="mini" aria-label="Source"><option value="all">Source</option>${srcs.map(k=>`<option value="${esc(k)}" ${S.osrc===k?"selected":""}>${esc(CHN[k]||k)}</option>`).join("")}</select></div>
+    <div class="row"><input id="oq" data-live type="search" placeholder="Rechercher commande, client ou date" value="${esc(S.oq)}" class="osearch"><button class="ghost sm" id="osort">${S.osort==="asc"?"Plus anciennes d'abord":"Plus récentes d'abord"}</button></div></div>
+  ${S.checked.size?`<div class="bulk"><b>${S.checked.size} sélectionnée(s)</b><button class="sm" id="bconf">Confirmer</button>${def?`<button class="sm" id="bship">Envoyer à ${esc(carrName(def))}</button>`:""}<button class="ghost sm" id="bexp">Exporter</button><button class="danger sm" id="bdel">Supprimer</button><button class="ghost sm" id="bclr">Désélectionner</button><span id="bm"></span></div>`
+    :`<div class="hintbar">Cochez des commandes pour les confirmer, les envoyer au transporteur, les exporter ou les supprimer en une fois.</div>`}
+  <div class="scroll"><table class="otable"><thead><tr><th><input type="checkbox" id="call" ${allChecked?"checked":""} aria-label="Tout sélectionner"></th><th>Commande</th><th>Date</th><th>Client</th><th>Téléphone</th><th>Produit</th><th>Total</th><th>Paiement</th><th>Confirmation</th><th>Livraison</th></tr></thead><tbody>
+  ${vis.map(o=>`<tr class="click" data-o="${esc(o.id)}"><td><input type="checkbox" data-ck="${esc(o.id)}" ${S.checked.has(o.id)?"checked":""} aria-label="Sélectionner ${esc(onum(o))}"></td><td class="nw"><b>${esc(onum(o))}</b>${o.blocked||bl.has(o.phone)?`<span class="warn">Bloqué</span>`:""}</td><td class="nw">${dlong(o.created)}</td><td>${esc(o.name)}<br><small class="muted">${esc(o.wilaya)}</small></td><td class="nw">${esc(o.phone)}</td><td>${esc(o.product)}${o.variant?" · "+esc(o.variant):""}${(+o.qty||1)>1?" × "+o.qty:""}</td><td class="nw"><b>${(+o.total||0).toLocaleString("fr-FR")}</b> <small class="muted">DZD</small></td><td class="nw"><small>Paiement à la livraison</small></td><td>${pillSel("conf",o)}</td><td class="nw">${pillSel("ship",o)}${o.carrier?`<br><small class="muted">${esc(carrName(o.carrier))}</small>`:""}</td></tr>`).join("")||`<tr><td colspan="10" class="muted" style="padding:30px;text-align:center">Aucune commande.</td></tr>`}
+  </tbody></table></div>
+  ${pages>1?`<div class="row pager"><button class="ghost sm" id="pprev" ${S.pg?"":"disabled"}>Précédent</button><span class="muted">Page ${S.pg+1} sur ${pages} · ${l.length} commandes</span><button class="ghost sm" id="pnext" ${S.pg<pages-1?"":"disabled"}>Suivant</button></div>`:`<p class="muted pager">${l.length} commande(s)</p>`}</div>
+  ${sel?`<div class="drawer" id="drw"><div class="dpanel">${orderDetail(sel)}</div></div>`:""}
+  ${S.newO?newOrderModal():""}`}
+
 function orderDetail(o){const blocked=(S.customers.find(c=>c.id===o.phone)||{}).blocked,prev=S.orders.filter(x=>x.phone===o.phone&&x.id!==o.id),cc=S.cfg.carriers||{};
   const act=CARR.filter(([k])=>cc[k]&&cc[k].active!==false);
   const carrierBox=o.carrier?`<div class="note"><b>${esc(carrName(o.carrier))}</b> · suivi <b>${esc(o.tracking)}</b>${o.carrierStatus?`<br>Dernier statut : ${esc(o.carrierStatus)}`:""}</div><div class="actions" style="margin-top:8px"><a class="btn sm ghostl" href="/api/admin/label/${encodeURIComponent(o.num)}" target="_blank" rel="noopener">Étiquette (bordereau)</a><button type="button" class="ghost sm" id="otk">Actualiser le suivi</button></div>`
-    :act.length?`<div class="grid2"><div><label for="ocar">Transporteur</label><select id="ocar">${act.map(([k,n])=>`<option value="${k}" ${cc.default===k?"selected":""}>${esc(n)}</option>`).join("")}</select></div><div><label for="osd">Code bureau / stop desk ${o.shipType==="desk"?"(requis)":"(facultatif)"}</label><input id="osd"></div></div><label for="ocid">ID commune Maystro (seulement pour Maystro)</label><input id="ocid" inputmode="numeric"><div class="actions"><button type="button" id="oship">Envoyer au transporteur</button></div>`
+    :act.length?`<div class="grid2"><div><label for="ocar">Transporteur</label><select id="ocar">${act.map(([k,n])=>`<option value="${k}" ${cc.default===k?"selected":""}>${esc(n)}</option>`).join("")}</select></div><div><label for="osd">Code bureau (stop desk) ${o.shipType==="desk"?"(requis)":"(facultatif)"}</label><input id="osd"></div></div><label for="ocid">ID commune Maystro (seulement pour Maystro)</label><input id="ocid" inputmode="numeric"><div class="actions"><button type="button" id="oship">Envoyer au transporteur</button></div>`
     :`<p class="muted">Configurez un transporteur dans l'onglet Transporteurs pour envoyer les colis automatiquement.</p>`;
-  return `<div class="panel"><div class="row"><h2>Commande ${esc(o.num)}</h2><button class="ghost sm" id="odc">Fermer</button></div>
-  <div class="side"><div><ul class="specs"><li><span>Date</span><b>${dateFr(o.created)}</b></li><li><span>Provenance</span><b>${esc(srcName(o.source))}</b></li><li><span>Client</span><b>${esc(o.name)}${blocked||o.blocked?`<span class="warn">Bloqué</span>`:""}</b></li><li><span>Téléphone</span><b>${esc(o.phone)}</b></li>
+  return `<div class="row"><h2>Commande ${esc(onum(o))} <small class="muted">${esc(o.num)}</small></h2><button class="ghost sm" id="odc">Fermer</button></div>
+  <div class="row" style="justify-content:flex-start;margin:10px 0 4px">${pillSel("conf",o)} ${pillSel("ship",o)}</div>
+  <ul class="specs"><li><span>Date</span><b>${dlong(o.created)}</b></li><li><span>Provenance</span><b>${esc(srcName(o.source))} · ${esc(CHN[chan(o)]||chan(o))}</b></li><li><span>Client</span><b>${esc(o.name)}${blocked||o.blocked?`<span class="warn">Bloqué</span>`:""}</b></li><li><span>Téléphone</span><b>${esc(o.phone)}</b></li>
   <li><span>Livraison</span><b>${o.shipType==="desk"?"Au bureau":"À domicile"} · ${esc(o.wilaya)}, ${esc(o.commune)}</b></li>${o.address?`<li><span>Adresse</span><b>${esc(o.address)}</b></li>`:""}
   <li><span>Produit</span><b>${esc(o.product)}${o.variant?" · "+esc(o.variant):""} × ${+o.qty||1}</b></li><li><span>Sous-total</span><b>${fmt(o.subtotal)}</b></li>${o.discount?`<li><span>Remise ${esc(o.promo)}</span><b>-${fmt(o.discount)}</b></li>`:""}<li><span>Frais de livraison</span><b>${fmt(o.shipping)}</b></li><li><span>Total à encaisser</span><b>${fmt(o.total)}</b></li></ul>
   <div class="actions" style="margin-top:0"><a class="btn sm" href="https://wa.me/213${esc(String(o.phone).slice(1))}" target="_blank" rel="noopener">WhatsApp</a><a class="btn sm ghostl" href="tel:${esc(o.phone)}">Appeler ${esc(o.phone)}</a></div>
-  <p class="muted" style="margin-top:12px">${prev.length?`Autres commandes de ce client : ${prev.map(x=>esc(x.num)+" ("+stName(x.status).toLowerCase()+")").join(", ")}.`:"Première commande de ce client."}</p>
+  <p class="muted" style="margin-top:12px">${prev.length?`Autres commandes de ce client : ${prev.map(x=>esc(onum(x))+" ("+stLabel(CONF,confOf(x)).toLowerCase()+")").join(", ")}.`:"Première commande de ce client."}</p>
   ${o.capi?`<p class="muted">Pixels serveur : ${o.capi.map(x=>esc(x[0])+" "+(x[2]?"erreur "+esc(x[1]):"envoyé")).join(" · ")}</p>`:""}
-  <h3 style="margin-top:16px">Transporteur</h3>${carrierBox}<span class="msg" id="oshm"></span></div>
-  <form id="ofm" onsubmit="return false"><label for="ost" style="margin-top:0">Statut</label><select id="ost">${STATUSES.map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select>
-  <label for="otr">Numéro de suivi</label><input id="otr" value="${esc(o.tracking)}">
+  <h3 style="margin-top:18px">Transporteur</h3>${carrierBox}<p class="msg" id="oshm"></p>
+  <form id="ofm" onsubmit="return false"><label for="otr">Numéro de suivi</label><input id="otr" value="${esc(o.tracking)}">
   <label for="ono">Note interne (envoyée au transporteur comme remarque)</label><textarea id="ono" rows="3">${esc(o.note)}</textarea>
   <div class="actions"><button type="button" id="osv">Enregistrer</button><button type="button" class="ghost" id="obl">${blocked?"Débloquer le client":"Bloquer ce client"}</button><button type="button" class="danger" id="odel">Supprimer</button><span class="msg" id="om"></span></div>
-  <p class="muted" style="margin-top:10px">Le stock baisse quand la commande passe en « Confirmée » et remonte si elle est annulée ou retournée.</p>
-  <h3 style="margin-top:16px">Historique</h3><ul class="hist">${(o.history||[]).map(h=>`<li>${pill(h.s)} ${dateFr(h.t)}</li>`).join("")}</ul></form></div></div>`}
+  <p class="muted" style="margin-top:10px">Le stock baisse quand la commande passe en « Confirmé » et remonte si elle est annulée ou retournée.</p>
+  <h3 style="margin-top:16px">Historique</h3><ul class="hist">${(o.history||[]).map(h=>`<li>${h.c?`${esc(stLabel(CONF,h.c))} · ${esc(stLabel(SHIP,h.sh||"none"))}`:pill(h.s)} — ${dlong(h.t)}</li>`).join("")}</ul></form>`}
+
+function newOrderModal(){const ps=S.products.filter(p=>p.active!==false);
+  return `<div class="drawer" id="nwo"><div class="dpanel"><div class="row"><h2>Nouvelle commande</h2><button class="ghost sm" id="nwc">Fermer</button></div>
+  <form id="nwf" class="form-grid" onsubmit="return false">
+  <div class="full"><label for="n_p">Produit</label><select id="n_p">${ps.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${fmt(p.price)}</option>`).join("")}</select></div>
+  <div id="n_vw" class="full"></div>
+  <div><label for="n_q">Quantité</label><input id="n_q" type="number" min="1" value="1"></div>
+  <div><label for="n_sh">Livraison</label><select id="n_sh"><option value="home">À domicile</option><option value="desk">Au bureau</option></select></div>
+  <div><label for="n_fn">Nom du client</label><input id="n_fn"></div><div><label for="n_ph">Téléphone</label><input id="n_ph" type="tel"></div>
+  <div><label for="n_w">Wilaya</label><select id="n_w"><option value="">Choisir</option>${WIL.map(w=>`<option value="${w.c}">${String(w.c).padStart(2,"0")} - ${esc(w.n)}</option>`).join("")}</select></div>
+  <div><label for="n_cm">Commune</label><div id="n_cmw"><input id="n_cm"></div></div>
+  <div class="full"><label for="n_ad">Adresse (livraison à domicile)</label><input id="n_ad"></div></form>
+  <div class="actions"><button id="nws">Créer la commande</button><span class="err" id="nwm"></span></div></div></div>`}
+function bindNewOrder(){const vw=()=>{const p=S.products.find(x=>x.id===$("n_p").value),vs=p?vars(p):[];$("n_vw").innerHTML=vs.length?`<label for="n_v">${esc(p.optName||"Option")}</label><select id="n_v">${vs.map((v,i)=>`<option value="${i}">${esc(v.label)}</option>`).join("")}</select>`:""};
+  vw();$("n_p").onchange=vw;
+  $("n_w").onchange=async()=>{let l=[];try{l=(await API.get("/api/communes?w="+$("n_w").value)).communes||[]}catch(_){}
+    $("n_cmw").innerHTML=l.length?`<select id="n_cm"><option value="">Choisir</option>${l.map(c=>`<option>${esc(c.name)}</option>`).join("")}</select>`:`<input id="n_cm">`};
+  $("nwc").onclick=()=>{S.newO=false;go()};$("nwo").onclick=e=>{if(e.target.id==="nwo"){S.newO=false;go()}};
+  $("nws").onclick=async()=>{const v=$("n_v"),b=$("nws");b.disabled=true;
+    try{const r=await API.send("POST","/api/orders",{pid:$("n_p").value,vi:v?+v.value:-1,qty:+$("n_q").value||1,name:$("n_fn").value,phone:$("n_ph").value,wilayaCode:+$("n_w").value,commune:$("n_cm").value,address:$("n_ad").value,shipType:$("n_sh").value,source:"manuel",channel:"manuel"});
+      S.newO=false;S.hold=false;await loadAdmin();go();alertBox("Commande "+r.num+" créée")}catch(e){b.disabled=false;$("nwm").textContent=e.message}}}
+
 async function moveStock(o,dir){const p=S.products.find(x=>x.id===o.pid);if(!p)return;const q=(+o.qty||1)*dir,n={...p};
   if(vars(p).length&&o.vi>=0&&n.variants[o.vi]&&!unl(n.variants[o.vi].stock))n.variants=n.variants.map((v,i)=>i===o.vi?{...v,stock:Math.max(0,+v.stock+q)}:v);
   else if(!vars(p).length&&!unl(n.stock))n.stock=Math.max(0,+n.stock+q);else return;
   await API.send("PUT","/api/admin/doc/products/"+encodeURIComponent(p.id),n)}
-async function setStatus(o,st,extra={}){const n={...o,...extra,status:st};delete n.id;
-  if(st!==o.status)n.history=[...(o.history||[]),{s:st,t:Date.now()}];
-  const act=["confirmed","shipped","delivered"].includes(st);
+async function setStatus(o,patch={}){const c0=confOf(o),s0=shipOf(o),c=patch.conf||c0,s=patch.ship||s0,n={...o,...patch,conf:c,ship:s};delete n.id;
+  n.status=legacyOf(c,s);if(c!==c0||s!==s0)n.history=[...(o.history||[]),{s:n.status,c,sh:s,t:Date.now()}];
+  const act=c==="confirmed"&&s!=="returned";
   if(act&&!o.stockDone){await moveStock(o,-1);n.stockDone=true}
   if(!act&&o.stockDone){await moveStock(o,1);n.stockDone=false}
   await API.send("PUT","/api/admin/doc/orders/"+encodeURIComponent(o.id),n)}
 async function shipOrder(o,carrier,x={}){const r=await API.send("POST","/api/admin/ship/"+encodeURIComponent(o.id),{carrier,...x});
-  const fresh=await API.get("/api/admin/doc/orders/"+encodeURIComponent(o.id));await setStatus({...fresh,id:o.id},"shipped");return r}
+  const fresh=await API.get("/api/admin/doc/orders/"+encodeURIComponent(o.id));await setStatus({...fresh,id:o.id},{conf:"confirmed",ship:"created"});return r}
 function bindOrder(o){$("odc").onclick=()=>{S.sel=null;go()};
-  $("osv").onclick=async()=>{try{await setStatus(o,$("ost").value,{tracking:$("otr").value.trim(),note:$("ono").value.trim()});S.hold=false;await loadAdmin();go();flash($("om"),"Enregistré")}catch(e){flash($("om"),e.message)}};
+  $("osv").onclick=async()=>{try{await setStatus(o,{tracking:$("otr").value.trim(),note:$("ono").value.trim()});S.hold=false;await loadAdmin();go();flash($("om"),"Enregistré")}catch(e){flash($("om"),e.message)}};
   $("obl").onclick=async()=>{const c=S.customers.find(x=>x.id===o.phone)||{};await S.db.doc("customers/"+o.phone).set({name:o.name,blocked:!c.blocked,t:Date.now()})};
   twice($("odel"),async()=>{await S.db.doc("orders/"+o.id).delete();S.sel=null;go()});
   const sb=$("oship");if(sb)sb.onclick=async()=>{sb.disabled=true;$("oshm").textContent="Envoi au transporteur…";
-    try{if($("ono").value.trim()!==(o.note||""))await setStatus(o,o.status,{note:$("ono").value.trim()});const r=await shipOrder(o,$("ocar").value,{stopdesk:$("osd").value.trim(),commune_id:$("ocid").value.trim()});S.hold=false;await loadAdmin();go();flash($("oshm"),"Colis créé : suivi "+r.tracking)}
+    try{if($("ono").value.trim()!==(o.note||""))await setStatus(o,{note:$("ono").value.trim()});const r=await shipOrder(o,$("ocar").value,{stopdesk:$("osd").value.trim(),commune_id:$("ocid").value.trim()});S.hold=false;await loadAdmin();go();flash($("oshm"),"Colis créé : suivi "+r.tracking)}
     catch(e){sb.disabled=false;$("oshm").textContent=e.message}};
-  const tk=$("otk");if(tk)tk.onclick=async()=>{$("oshm").textContent="Consultation du transporteur…";try{const r=await API.send("POST","/api/admin/track/"+encodeURIComponent(o.id));$("oshm").textContent="Statut : "+r.status;await loadAdmin()}catch(e){$("oshm").textContent=e.message}}}
-function ordersCSV(){const h=["Numéro","Date","Statut","Provenance","Client","Téléphone","Wilaya","Commune","Adresse","Livraison","Produit","Option","Quantité","Sous-total","Remise","Frais livraison","Total","Transporteur","Suivi","Note"];
+  const tk=$("otk");if(tk)tk.onclick=async()=>{$("oshm").textContent="Consultation du transporteur…";try{const r=await API.send("POST","/api/admin/track/"+encodeURIComponent(o.id));await loadAdmin();go();flash($("oshm"),"Statut : "+r.status)}catch(e){$("oshm").textContent=e.message}}}
+function ordersCSV(list){const h=["Commande","Référence","Date","Confirmation","Livraison","Provenance","Source","Client","Téléphone","Wilaya","Commune","Adresse","Mode de livraison","Produit","Option","Quantité","Sous-total","Remise","Frais livraison","Total","Transporteur","Suivi","Note"];
   const q=x=>`"${String(x??"").replace(/"/g,'""')}"`;
-  return [h.map(q).join(";"),...[...S.orders].sort((a,b)=>b.created-a.created).map(o=>[o.num,new Date(o.created).toLocaleString("fr-FR"),stName(o.status),srcName(o.source),o.name,o.phone,o.wilaya,o.commune,o.address,o.shipType==="desk"?"Bureau":"Domicile",o.product,o.variant,o.qty,o.subtotal,o.discount,o.shipping,o.total,o.carrier?carrName(o.carrier):"",o.tracking,o.note].map(q).join(";"))].join("\n")}
+  return [h.map(q).join(";"),...[...list].sort((a,b)=>b.created-a.created).map(o=>[onum(o),o.num,new Date(o.created).toLocaleString("fr-FR"),stLabel(CONF,confOf(o)),stLabel(SHIP,shipOf(o)),srcName(o.source),CHN[chan(o)]||chan(o),o.name,o.phone,o.wilaya,o.commune,o.address,o.shipType==="desk"?"Bureau":"Domicile",o.product,o.variant,o.qty,o.subtotal,o.discount,o.shipping,o.total,o.carrier?carrName(o.carrier):"",o.tracking,o.note].map(q).join(";"))].join("\n")}
+function downloadCSV(list){if(!list.length){alertBox("Aucune commande à exporter.");return}const csv="﻿"+ordersCSV(list);
+  try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="commandes-kuvam-"+new Date().toLocaleDateString("fr-CA")+".csv";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+  catch(_){try{navigator.clipboard.writeText(csv);alertBox("Copié : collez dans Excel")}catch(__){}}}
+function bindOrders(){
+  $$("[data-card]").forEach(b=>b.onclick=()=>{const [t,k]=b.dataset.card.split(":");if(t==="c"){S.oc=S.oc===k&&!S.osh?"all":k;S.osh=""}else{S.osh=S.osh===k?"":k;S.oc="all"}S.pg=0;go()});
+  $$("[data-oc]").forEach(b=>b.onclick=()=>{S.oc=b.dataset.oc;S.osh="";S.pg=0;go()});
+  $("opage").onchange=e=>{S.opage=e.target.value;S.pg=0;go()};$("osrc").onchange=e=>{S.osrc=e.target.value;S.pg=0;go()};
+  liveInput("oq",v=>{S.oq=v;S.pg=0});
+  $("osort").onclick=()=>{S.osort=S.osort==="asc"?"desc":"asc";go()};
+  const pp=$("pprev"),pn=$("pnext");if(pp)pp.onclick=()=>{S.pg--;go();scrollTo(0,0)};if(pn)pn.onclick=()=>{S.pg++;go();scrollTo(0,0)};
+  $("call").onchange=e=>{ordersFiltered().slice(S.pg*PER,S.pg*PER+PER).forEach(o=>e.target.checked?S.checked.add(o.id):S.checked.delete(o.id));go()};
+  $$("[data-ck]").forEach(c=>{c.onclick=e=>e.stopPropagation();c.onchange=()=>{c.checked?S.checked.add(c.dataset.ck):S.checked.delete(c.dataset.ck);go()}});
+  $$(".psel").forEach(sel=>{sel.onclick=e=>e.stopPropagation();sel.onchange=async()=>{const o=S.orders.find(x=>x.id===sel.dataset.id);if(!o)return;sel.disabled=true;
+    try{await setStatus(o,sel.dataset.ps==="conf"?{conf:sel.value}:{ship:sel.value});S.hold=false;await loadAdmin();go()}catch(e){alertBox(e.message);go()}}});
+  $$("[data-o]").forEach(r=>r.onclick=e=>{if(e.target.closest("input,select,button,a"))return;S.sel=r.dataset.o;go()});
+  $("oexp").onclick=()=>downloadCSV(ordersFiltered());
+  $("onew").onclick=()=>{S.newO=true;go()};
+  const picked=()=>S.orders.filter(o=>S.checked.has(o.id));
+  const bc=$("bconf");if(bc)bc.onclick=async()=>{bc.disabled=true;for(const o of picked())if(confOf(o)!=="confirmed")await setStatus(o,{conf:"confirmed"});S.checked.clear();await loadAdmin();go()};
+  const bs=$("bship");if(bs)bs.onclick=async()=>{bs.disabled=true;let ok=0;const ko=[],l=picked().filter(o=>!o.carrier&&confOf(o)!=="cancelled");
+    for(const o of l){$("bm").textContent=`Envoi ${ok+ko.length+1}/${l.length}…`;try{await shipOrder(o,S.cfg.carriers.default);ok++}catch(e){ko.push(onum(o)+" : "+e.message)}}
+    S.checked.clear();await loadAdmin();go();alertBox(`${ok} colis créé(s).`+(ko.length?" Échecs : "+ko.join(" · "):""))};
+  const be=$("bexp");if(be)be.onclick=()=>downloadCSV(picked());
+  twice($("bdel"),async()=>{for(const o of picked())await API.send("DELETE","/api/admin/doc/orders/"+encodeURIComponent(o.id));S.checked.clear();await loadAdmin();go()});
+  const bx=$("bclr");if(bx)bx.onclick=()=>{S.checked.clear();go()};
+  const o=S.sel&&S.orders.find(x=>x.id===S.sel);if(o){bindOrder(o);$("drw").onclick=e=>{if(e.target.id==="drw"){S.sel=null;go()}}}
+  if(S.newO)bindNewOrder()}
 
 function aProducts(){const l=[...S.products].sort((a,b)=>(a.order||0)-(b.order||0));
   return `<div class="row"><h1>Produits</h1><button id="addP">+ Ajouter un produit</button></div><div style="height:14px"></div>${S.editP?editor():""}
@@ -591,13 +694,7 @@ function bindAdmin(){$$("[data-tab]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.
   $("logout").onclick=async()=>{try{await API.send("POST","/api/admin/logout")}catch(_){}S.canEdit=false;location.hash="#accueil";loadPublic()};
   const put=(col,id,d)=>API.send("PUT",`/api/admin/doc/${col}/${encodeURIComponent(id)}`,d);
   if(T==="accueil")$("per").onchange=e=>{S.period=e.target.value;go()};
-  if(T==="commandes"){$$("[data-of]").forEach(b=>b.onclick=()=>{S.ofilter=b.dataset.of;go()});liveInput("oq",v=>S.oq=v);
-    $$("[data-o]").forEach(r=>r.onclick=()=>{S.sel=r.dataset.o;go();$("od").scrollIntoView({behavior:"smooth"})});
-    $("csv").onclick=async()=>{try{await navigator.clipboard.writeText(ordersCSV());flash($("csvm"),"Copié : collez dans Excel")}catch(_){flash($("csvm"),"Copie refusée par le navigateur")}};
-    const bk=$("bulk");if(bk)bk.onclick=async()=>{bk.disabled=true;const def=S.cfg.carriers.default,l=S.orders.filter(o=>o.status==="confirmed"&&!o.carrier);let ok=0,ko=[];
-      for(const o of l){$("csvm").textContent=`Envoi ${ok+ko.length+1}/${l.length}…`;try{await shipOrder(o,def);ok++}catch(e){ko.push(o.num+" : "+e.message)}}
-      await loadAdmin();alertBox(`${ok} colis créé(s).`+(ko.length?` Échecs : ${ko.join(" · ")}`:""))};
-    const o=S.sel&&S.orders.find(x=>x.id===S.sel);if(o)bindOrder(o)}
+  if(T==="commandes")bindOrders();
   if(T==="produits"){$("addP").onclick=()=>openP(null);$$("[data-edit]").forEach(b=>b.onclick=()=>openP(S.products.find(x=>x.id===b.dataset.edit)));bindEditor()}
   if(T==="landings")bindLanding();
   if(T==="clients"){$$("[data-blk]").forEach(b=>b.onclick=async()=>{const id=b.dataset.blk,c=S.customers.find(x=>x.id===id)||{};await S.db.doc("customers/"+id).set({name:b.dataset.nm,blocked:!c.blocked,t:Date.now()})});

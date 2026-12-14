@@ -4,6 +4,7 @@
   try {
     var q = new URLSearchParams(location.search);
     ["fbclid", "ttclid", "gclid"].forEach(function (k) { var v = q.get(k); if (v) localStorage.setItem("kv_" + k, v); });
+    var us = q.get("utm_source"); if (us) localStorage.setItem("kv_utm", us);
   } catch (e) {}
 
   if (P.meta) {
@@ -47,5 +48,5 @@
       }
     } catch (e) {}
   };
-  window.kvClick = function () { try { return { fbclid: localStorage.getItem("kv_fbclid") || "", ttclid: localStorage.getItem("kv_ttclid") || "" }; } catch (e) { return {}; } };
+  window.kvClick = function () { try { return { fbclid: localStorage.getItem("kv_fbclid") || "", ttclid: localStorage.getItem("kv_ttclid") || "", utm: localStorage.getItem("kv_utm") || "", gclid: localStorage.getItem("kv_gclid") || "" }; } catch (e) { return {}; } };
 })();
