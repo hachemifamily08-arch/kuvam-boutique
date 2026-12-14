@@ -254,7 +254,8 @@ export default {
       // Pages statiques (boutique) avec pixels injectés
       if ((path === "/" || path === "/index.html") && m === "GET") {
         await init(env);
-        const r = await env.ASSETS.fetch(new Request(new URL("/index.html", url), req));
+        let r = await env.ASSETS.fetch(new Request(new URL("/", url)));
+        if (r.status >= 300 && r.status < 400 && r.headers.get("location")) r = await env.ASSETS.fetch(new Request(new URL(r.headers.get("location"), url)));
         return new Response(injectHead(await r.text(), await pxHead(env)), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       }
       if (path.startsWith("/p/") && m === "GET") {
