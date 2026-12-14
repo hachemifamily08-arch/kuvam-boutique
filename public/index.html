@@ -238,6 +238,9 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--cream)}tr.dim{opacity:.5
 .snav .inst{background:var(--brass);color:var(--ink);font-weight:700;margin-bottom:6px}.snav .inst:hover{background:#D9A63F}
 .sfoot{margin-top:auto;border-top:1px solid rgba(255,255,255,.1);padding-top:10px}
 .amain{min-width:0}
+.instbar{display:flex;align-items:center;gap:12px;margin:12px 28px 0;padding:12px 14px;background:var(--walnut2);color:#F2F1ED;border-radius:12px}.instbar img{border-radius:9px;flex:none}.instbar div{flex:1;min-width:0;display:flex;flex-direction:column;font-size:13px;line-height:1.35}.instbar b{font-size:14.5px}.instbar span{opacity:.75}.instbar #instgo{background:var(--brass);color:var(--walnut2);border:0;font-weight:700}.instbar #instx{color:#F2F1ED;border-color:rgba(242,241,237,.3);padding:6px 10px}
+.page .instbar{margin:0 0 18px}@media(max-width:900px){.instbar{margin:10px 14px 0}}
+.instm{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;padding:16px}.instc{background:var(--paper);color:var(--walnut2);border-radius:16px;padding:22px 22px 18px;max-width:440px;width:100%}.instc h3{margin:0 0 10px;font-size:19px}.instc ol{margin:0 0 16px;padding-left:20px;line-height:1.55}.instc li{margin-bottom:6px}.instc button{width:100%}
 .atop2{position:sticky;top:0;z-index:30;display:flex;gap:14px;align-items:center;padding:12px 28px;background:rgba(242,241,237,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--sand)}
 .gsearch{flex:1;max-width:560px}.gsearch input{padding:10px 16px;border-radius:999px;background:#fff;font-size:15px}
 .who{margin-left:auto}
@@ -385,6 +388,16 @@ async function loadAdmin(){try{const d=await API.get("/api/admin/all");S.canEdit
 
 /* Pas de re-rendu pendant la saisie d'un formulaire */
 let rq=0;
+const isApp=()=>{try{return matchMedia("(display-mode: standalone)").matches||navigator.standalone===true}catch(_){return false}};
+function instBar(){if(isApp()||S.instHide)return "";return `<div class="instbar"><img src="/icon-192.png" alt="" width="40" height="40"><div><b>Application Kuvam</b><span>Ouvrez le tableau de bord en un clic depuis l'écran d'accueil.</span></div><button id="instgo" class="sm">Installer</button><button id="instx" class="ghost sm" aria-label="Masquer">×</button></div>`}
+function instHelp(){const ua=navigator.userAgent,ios=/iPhone|iPad|iPod/i.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1),inapp=/FBAN|FBAV|FB_IAB|Instagram|Messenger|TikTok|Snapchat|; wv\)|WebView/i.test(ua),sam=/SamsungBrowser/i.test(ua);
+  let t,s;if(inapp){t="Ouvrez d'abord la page dans Chrome";s=["Vous êtes dans le navigateur intégré d'une application (Facebook, Instagram, Claude…) : l'installation y est impossible.","Appuyez sur ⋮ ou ··· puis « Ouvrir dans Chrome » (ou « Ouvrir dans le navigateur »).","Ou copiez cette adresse dans Chrome : kuvam-decoration.com/#admin"]}
+  else if(ios){t="Installer sur iPhone";s=["Ouvrez kuvam-decoration.com/#admin dans Safari.","Appuyez sur le bouton Partager (carré avec une flèche vers le haut).","Choisissez « Sur l'écran d'accueil », puis « Ajouter »."]}
+  else if(sam){t="Installer avec Samsung Internet";s=["Appuyez sur le menu ≡ en bas à droite.","Choisissez « Ajouter la page à » puis « Écran d'accueil »."]}
+  else{t="Installer avec Chrome";s=["Appuyez sur ⋮ en haut à droite de Chrome.","Choisissez « Ajouter à l'écran d'accueil » (ou « Installer l'application »).","Confirmez avec « Installer »."]}
+  const m=document.createElement("div");m.className="instm";m.innerHTML=`<div class="instc" role="dialog" aria-modal="true"><h3>${t}</h3><ol>${s.map(x=>`<li>${x}</li>`).join("")}</ol><button class="sm" id="instok">J'ai compris</button></div>`;m.onclick=e=>{if(e.target===m||e.target.id==="instok")m.remove()};document.body.appendChild(m)}
+async function doInstall(){const ev=S.installEvt;if(ev){ev.prompt();try{await ev.userChoice}catch(_){}S.installEvt=null;soon();return}instHelp()}
+function bindInst(){const g=$("instgo");if(g)g.onclick=doInstall;const x=$("instx");if(x)x.onclick=()=>{S.instHide=1;try{localStorage.setItem("kv_insthide","1")}catch(_){}soon()};const ib=$("inst");if(ib)ib.onclick=doInstall}
 function soon(){if(S.hold)return;if(rq)return;rq=requestAnimationFrame(()=>{rq=0;render()})}
 function go(){S.hold=false;render()}
 document.addEventListener("input",e=>{if(e.target.dataset.live!==undefined)return;if(e.target.closest("form,.panel"))S.hold=true});
@@ -531,8 +544,8 @@ function info(k){const c=cfg();let b="";
   return head()+`<div class="page">${b}</div>`+foot()}
 
 /* ================= Connexion au tableau de bord ================= */
-function login(){return head()+`<div class="page" style="max-width:460px"><h1 id="lt">Tableau de bord</h1><form id="lf" class="order"><p id="lsetup" class="note" hidden>Première connexion : choisissez le mot de passe du tableau de bord (8 caractères minimum). Notez-le bien.</p><label for="lpw" style="margin-top:0">Mot de passe</label><input id="lpw" type="password" autocomplete="current-password"><div id="lpw2w" hidden><label for="lpw2">Confirmez le mot de passe</label><input id="lpw2" type="password" autocomplete="new-password"></div><p class="err" id="lerr"></p><button id="lbtn" style="width:100%;margin-top:12px">Se connecter</button></form></div>`+foot()}
-function bindLogin(){let setup=false;
+function login(){return head()+`<div class="page" style="max-width:460px">${instBar()}<h1 id="lt">Tableau de bord</h1><form id="lf" class="order"><p id="lsetup" class="note" hidden>Première connexion : choisissez le mot de passe du tableau de bord (8 caractères minimum). Notez-le bien.</p><label for="lpw" style="margin-top:0">Mot de passe</label><input id="lpw" type="password" autocomplete="current-password"><div id="lpw2w" hidden><label for="lpw2">Confirmez le mot de passe</label><input id="lpw2" type="password" autocomplete="new-password"></div><p class="err" id="lerr"></p><button id="lbtn" style="width:100%;margin-top:12px">Se connecter</button></form></div>`+foot()}
+function bindLogin(){bindInst();let setup=false;
   API.get("/api/admin/status").then(d=>{setup=d.setup;if(setup){$("lsetup").hidden=false;$("lpw2w").hidden=false;$("lt").textContent="Créer votre mot de passe";$("lbtn").textContent="Créer le mot de passe";$("lpw").autocomplete="new-password"}}).catch(()=>{});
   $("lf").onsubmit=async e=>{e.preventDefault();const pw=$("lpw").value;
     if(setup&&pw!==$("lpw2").value){$("lerr").textContent="Les deux mots de passe ne correspondent pas.";return}
@@ -563,8 +576,8 @@ function admin(){const nNew=S.orders.filter(o=>confOf(o)==="pending").length,nRe
   const badge=k=>k==="commandes"&&nNew?`<em class="cnt2">${nNew}</em>`:k==="avis"&&nRev?`<em class="cnt2">${nRev}</em>`:"";
   return `<div class="ad"><aside class="snav ${S.navOpen?"open":""}" id="snav"><div class="brandbox"><b>${esc(cfg().brand)}</b><small>Tableau de bord</small></div>
   <nav>${NAVG.map(([g,items])=>`${g?`<div class="ngrp">${g}</div>`:""}${items.map(([k,l,i])=>`<button data-tab="${k}" class="${S.tab===k?"on":""}" ${S.tab===k?'aria-current="page"':""}>${svgI(i)}<span>${l}</span>${badge(k)}</button>`).join("")}`).join("")}</nav>
-  <div class="sfoot">${S.installEvt?`<button id="inst" class="sl inst">${svgI("ext")}<span>Installer l'application</span></button>`:""}<a href="/" target="_blank" rel="noopener" class="sl">${svgI("ext")}<span>Voir la boutique</span></a><button id="logout" class="sl">${svgI("out")}<span>Se déconnecter</span></button></div></aside>
-  <div class="amain"><div class="atop2"><button class="ghost sm menu" id="navtg" aria-label="Ouvrir le menu">Menu</button><form class="gsearch" id="gsf" role="search"><input id="gq" data-live type="search" placeholder="Rechercher une commande, un client, un téléphone…" value="${esc(S.tab==="commandes"?S.oq:"")}" aria-label="Recherche"></form><span class="who muted">Connecté</span></div>
+  <div class="sfoot">${!isApp()?`<button id="inst" class="sl inst">${svgI("ext")}<span>Installer l'application</span></button>`:""}<a href="/" target="_blank" rel="noopener" class="sl">${svgI("ext")}<span>Voir la boutique</span></a><button id="logout" class="sl">${svgI("out")}<span>Se déconnecter</span></button></div></aside>
+  <div class="amain"><div class="atop2"><button class="ghost sm menu" id="navtg" aria-label="Ouvrir le menu">Menu</button><form class="gsearch" id="gsf" role="search"><input id="gq" data-live type="search" placeholder="Rechercher une commande, un client, un téléphone…" value="${esc(S.tab==="commandes"?S.oq:"")}" aria-label="Recherche"></form><span class="who muted">Connecté</span></div>${instBar()}
   <div class="admin">${body()}</div></div></div>`}
 
 const inPeriod=o=>S.period==="all"?true:S.period==="0"?dayKey(o.created)===dayKey(Date.now()):o.created>=Date.now()-(+S.period)*864e5;
@@ -881,7 +894,7 @@ function aSettings(){const c=cfg();return `<h1>Réglages</h1><div class="panel" 
 
 function bindAdmin(){$$("[data-tab]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;S.sel=null;S.navOpen=false;go();scrollTo(0,0)});const T=S.tab;
   $("navtg").onclick=()=>{S.navOpen=!S.navOpen;$("snav").classList.toggle("open",S.navOpen)};
-  const ib=$("inst");if(ib)ib.onclick=async()=>{const ev=S.installEvt;if(!ev)return;ev.prompt();try{await ev.userChoice}catch(_){}S.installEvt=null;go()};
+  bindInst();
   document.querySelector(".amain").addEventListener("click",e=>{if(S.navOpen&&!e.target.closest("#navtg")){S.navOpen=false;$("snav").classList.remove("open")}});
   $("gsf").onsubmit=e=>{e.preventDefault();S.oq=$("gq").value.trim();S.tab="commandes";S.oc="all";S.osh="";S.opage="all";S.osrc="all";S.pg=0;go();scrollTo(0,0)};
   $("logout").onclick=async()=>{try{await API.send("POST","/api/admin/logout")}catch(_){}S.canEdit=false;location.hash="#accueil";loadPublic()};
@@ -938,8 +951,9 @@ window.addEventListener("hashchange",()=>{S.hold=false;render();scrollTo(0,0)});
 setInterval(()=>{if(S.canEdit&&!S.hold&&location.hash==="#admin"&&!document.hidden)loadAdmin()},30000);
 
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
-window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();S.installEvt=e;if(location.hash==="#admin")soon()});
+window.addEventListener("beforeinstallprompt",e=>{S.installEvt=e;if(location.hash==="#admin")soon()});
 window.addEventListener("appinstalled",()=>{S.installEvt=null;soon()});
+try{S.instHide=localStorage.getItem("kv_insthide")==="1"}catch(_){}
 (async function start(){render();await loadPublic();if(await loadAdmin())go()})();
 }
 
