@@ -12,7 +12,9 @@ const json = (d, s = 200, h = {}) => new Response(JSON.stringify(d), { status: s
 const bad = (m, s = 400) => json({ error: m }, s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const unl = x => x === "" || x == null;
-const normPhone = s => { let x = String(s || "").replace(/\D/g, ""); if (x.startsWith("213")) x = "0" + x.slice(3); return x; };
+const normPhone = s => { let x = String(s || "").replace(/[٠-٩]/g, d => d.charCodeAt(0) - 1632).replace(/[۰-۹]/g, d => d.charCodeAt(0) - 1776).replace(/\D/g, ""); if (x.startsWith("00213")) x = "0" + x.slice(5); else if (x.startsWith("213")) x = "0" + x.slice(3); if (/^[5-7]\d{8}$/.test(x)) x = "0" + x; return x; };
+// Prix d'une landing page : prix propre, prix par option, offres par quantité, livraison gratuite.
+const landingPricing = l => l ? { price: +l.price || 0, compare: +l.compare || 0, vprices: l.vprices || {}, offers: (l.offers || []).filter(o => o && +o.qty > 0 && +o.price > 0).sort((a, b) => a.qty - b.qty), freeShip: !!l.freeShip } : null;
 const cookies = req => Object.fromEntries((req.headers.get("cookie") || "").split(/;\s*/).filter(Boolean).map(p => { const i = p.indexOf("="); return [p.slice(0, i), decodeURIComponent(p.slice(i + 1))]; }));
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 const sha = async s => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))));
@@ -288,22 +290,28 @@ async function createOrder(req, env, ctx) {
   const vs = (p.variants || []).filter(v => v && v.label);
   const vi = Number.isInteger(+b.vi) ? +b.vi : -1;
   if (vs.length && !(vi >= 0 && vs[vi])) return bad("Choisissez une option.");
-  const unit = vi >= 0 && +vs[vi].price ? +vs[vi].price : +p.price;
-  const qty = Math.min(50, Math.max(1, parseInt(b.qty, 10) || 1));
+  const srcIn = String(b.source || "");
+  const ld = srcIn.startsWith("landing:") ? await getDoc(env, "landings", srcIn.slice(8)) : null;
+  const LP = ld && ld.pid === (p.id || String(b.pid)) ? landingPricing(ld) : null;
+  const lv = LP && vi >= 0 ? +LP.vprices[vi] : 0;
+  const unit = lv ? lv : vi >= 0 && +vs[vi].price && !(LP && LP.price) ? +vs[vi].price : (LP && LP.price) || (vi >= 0 && +vs[vi].price) || +p.price;
+  const offer = LP && LP.offers.length ? LP.offers[Number.isInteger(+b.offer) && +b.offer >= 0 ? +b.offer : -1] || null : null;
+  const qty = offer ? +offer.qty : Math.min(50, Math.max(1, parseInt(b.qty, 10) || 1));
   const name = String(b.name || "").trim().slice(0, 80), phone = normPhone(b.phone);
   const commune = String(b.commune || "").trim().slice(0, 80), address = String(b.address || "").trim().slice(0, 240);
   const w = parseInt(b.wilayaCode, 10), shipType = b.shipType === "desk" ? "desk" : "home";
   if (!name) return bad("Indiquez votre nom et prénom.");
   if (!/^0[5-7]\d{8}$/.test(phone)) return bad("Numéro de téléphone invalide.");
   if (!(w >= 1 && w <= 58)) return bad("Choisissez votre wilaya.");
-  if (!commune) return bad("Indiquez votre commune.");
-  if (shipType === "home" && !address) return bad("Indiquez votre adresse.");
+  const fc = (await getDoc(env, "config", "form")) || {};
+  if (!commune && !(srcIn.startsWith("landing:") && fc.commune === "opt")) return bad("Indiquez votre commune.");
+  if (shipType === "home" && !address && (srcIn.startsWith("landing:") ? fc.address === "req" : true)) return bad("Indiquez votre adresse.");
   const shipDoc = (await getDoc(env, "config", "shipping")) || {};
   const rt = rateOf(shipDoc.rates, w);
   if (!rt.on) return bad("Nous ne livrons pas encore cette wilaya.");
   const stock = vi >= 0 ? (unl(vs[vi].stock) ? null : +vs[vi].stock) : (vs.length ? 0 : (unl(p.stock) ? null : +p.stock));
   if (stock !== null && qty > stock) return bad(stock <= 0 ? "Ce produit est en rupture de stock." : `Il ne reste que ${stock} pièce(s).`);
-  const sub = unit * qty; let disc = 0, promo = "";
+  const sub = offer ? +offer.price : unit * qty; let disc = 0, promo = "";
   if (b.promo) {
     const pr = await getDoc(env, "promos", String(b.promo).toUpperCase().replace(/[^A-Z0-9_-]/g, ""));
     const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -314,7 +322,8 @@ async function createOrder(req, env, ctx) {
   const admin0 = await isAdmin(req, env);
   const src = admin0 && b.source === "manuel" ? "manuel" : String(b.source || "site").slice(0, 80);
   const shipExtra = extrasFor(shipDoc.extras, src, p.id || b.pid, shipType, qty);
-  const ship = (shipType === "home" ? +rt.home : +rt.desk) + shipExtra;
+  const freeShip = !!(LP && (LP.freeShip || (offer && offer.free)));
+  const ship = freeShip ? 0 : (shipType === "home" ? +rt.home : +rt.desk) + shipExtra;
   // Commande en double (même téléphone, même produit, moins de 15 min) : on renvoie la première.
   const admin = await isAdmin(req, env);
   const dup = admin ? null : await env.DB.prepare("SELECT data FROM docs WHERE col = 'orders' AND json_extract(data, '$.phone') = ? AND json_extract(data, '$.pid') = ? AND updated > ? LIMIT 1").bind(phone, p.id || b.pid, Date.now() - 15 * 60e3).first();
@@ -324,7 +333,7 @@ async function createOrder(req, env, ctx) {
   const channel = admin && b.channel === "manuel" ? "manuel" : /insta|^ig/.test(utm) ? "instagram" : /face|^fb|meta/.test(utm) ? "facebook" : /tiktok|^tt/.test(utm) ? "tiktok" : /snap/.test(utm) ? "snapchat" : /google|^gads/.test(utm) ? "google" : b.fbclid ? "facebook" : b.ttclid ? "tiktok" : b.gclid ? "google" : "direct";
   const t = Date.now(), num = "KV" + t.toString(36).toUpperCase().slice(-6) + Math.random().toString(36).slice(2, 4).toUpperCase();
   const cust = await getDoc(env, "customers", phone);
-  const o = { num, n: ((mx && mx.m) || 0) + 1, channel, conf: "pending", ship: "none", created: t, status: "new", pid: p.id || b.pid, product: p.name, variant: vi >= 0 ? vs[vi].label : "", vi, qty, unit, subtotal: sub, discount: disc, promo, shipping: ship, shipExtra, shipType, total: sub - disc + ship, name, phone, wilayaCode: w, wilaya: WN[w - 1], commune, address: shipType === "home" ? address : "", tracking: "", note: "", stockDone: false, history: [{ s: "new", t }], source: src, pageUrl: String(b.pageUrl || "").slice(0, 300), fbclid: String(b.fbclid || "").slice(0, 200), ttclid: String(b.ttclid || "").slice(0, 200), blocked: !!(cust && cust.blocked) };
+  const o = { num, n: ((mx && mx.m) || 0) + 1, channel, conf: "pending", ship: "none", created: t, status: "new", pid: p.id || b.pid, product: p.name, variant: vi >= 0 ? vs[vi].label : "", vi, qty, unit, subtotal: sub, discount: disc, promo, shipping: ship, shipExtra: freeShip ? 0 : shipExtra, shipType, total: sub - disc + ship, name, phone, wilayaCode: w, wilaya: WN[w - 1], commune, address: shipType === "home" ? address : "", tracking: "", note: String(b.remark || "").trim().slice(0, 300), offer: offer ? (offer.label || offer.qty + " pièces") : "", freeShip, stockDone: false, history: [{ s: "new", t }], source: src, pageUrl: String(b.pageUrl || "").slice(0, 300), fbclid: String(b.fbclid || "").slice(0, 200), ttclid: String(b.ttclid || "").slice(0, 200), blocked: !!(cust && cust.blocked) };
   await putDoc(env, "orders", num, o);
   ctx.waitUntil(serverEvents(env, req, o).catch(() => {}));
   return json({ num, total: o.total });
@@ -379,9 +388,12 @@ export default {
       if (path.startsWith("/api/product/") && m === "GET") {
         const p = await getDoc(env, "products", decodeURIComponent(path.slice(13)));
         if (!p || p.active === false) return bad("Produit indisponible", 404);
-        const [site, ship] = await Promise.all([getDoc(env, "config", "site"), getDoc(env, "config", "shipping")]);
+        const ls = url.searchParams.get("l");
+        const [site, ship, form, ld] = await Promise.all([getDoc(env, "config", "site"), getDoc(env, "config", "shipping"), getDoc(env, "config", "form"), ls ? getDoc(env, "landings", ls) : null]);
+        const pidQ = decodeURIComponent(path.slice(13)), lOk = ld && ld.pid === pidQ;
+        const fcfg = { ...(form || {}) }; if (lOk && ld.lang) fcfg.lang = ld.lang; if (lOk && ld.accent) fcfg.accent = ld.accent;
         const rates = {}; for (let c = 1; c <= 58; c++) rates[c] = rateOf((ship || {}).rates, c);
-        return json({ product: { ...p, id: p.id || decodeURIComponent(path.slice(13)) }, rates, extras: (ship || {}).extras || [], wilayas: WN, site: { brand: (site || {}).brand || "Kuvam Décorations", whatsapp: (site || {}).whatsapp || "" } });
+        return json({ product: { ...p, id: p.id || decodeURIComponent(path.slice(13)) }, rates, extras: (ship || {}).extras || [], wilayas: WN, form: fcfg, landing: lOk ? landingPricing(ld) : null, site: { brand: (site || {}).brand || "Kuvam Décorations", whatsapp: (site || {}).whatsapp || "" } });
       }
       if (path === "/api/communes" && m === "GET") {
         const w = parseInt(url.searchParams.get("w"), 10);

@@ -241,6 +241,8 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--cream)}tr.dim{opacity:.5
 .instbar{display:flex;align-items:center;gap:12px;margin:12px 28px 0;padding:12px 14px;background:var(--walnut2);color:#F2F1ED;border-radius:12px}.instbar img{border-radius:9px;flex:none}.instbar div{flex:1;min-width:0;display:flex;flex-direction:column;font-size:13px;line-height:1.35}.instbar b{font-size:14.5px}.instbar span{opacity:.75}.instbar #instgo{background:var(--brass);color:var(--walnut2);border:0;font-weight:700}.instbar #instx{color:#F2F1ED;border-color:rgba(242,241,237,.3);padding:6px 10px}
 .page .instbar{margin:0 0 18px}@media(max-width:900px){.instbar{margin:10px 14px 0}}
 .instm{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;padding:16px}.instc{background:var(--paper);color:var(--walnut2);border-radius:16px;padding:22px 22px 18px;max-width:440px;width:100%}.instc h3{margin:0 0 10px;font-size:19px}.instc ol{margin:0 0 16px;padding-left:20px;line-height:1.55}.instc li{margin-bottom:6px}.instc button{width:100%}
+.fsplit{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:20px;align-items:start}.fprevw{position:sticky;top:76px}.fprev{width:100%;height:calc(100vh - 140px);min-height:560px;border:1px solid var(--sand);border-radius:16px;background:#F2F1ED}.fcks{display:grid;gap:8px;margin-top:14px}@media(max-width:1100px){.fsplit{grid-template-columns:1fr}.fprevw{position:static}.fprev{height:720px}}
+.lprice{background:#F7F4EE;border:1px solid var(--sand);border-radius:14px;padding:16px;margin-top:6px}.offrow{display:grid;grid-template-columns:80px 120px minmax(0,1fr) auto auto;gap:8px;align-items:center;margin-top:8px}.offrow input{margin:0}.offh{margin-top:10px}.offh small{font-weight:600;color:var(--muted,#6b6158)}@media(max-width:700px){.offrow{grid-template-columns:70px 1fr;}.offrow .ofl{grid-column:1/-1}}
 .atop2{position:sticky;top:0;z-index:30;display:flex;gap:14px;align-items:center;padding:12px 28px;background:rgba(242,241,237,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--sand)}
 .gsearch{flex:1;max-width:560px}.gsearch input{padding:10px 16px;border-radius:999px;background:#fff;font-size:15px}
 .who{margin-left:auto}
@@ -322,7 +324,7 @@ const WIL=WN.map((n,i)=>({c:i+1,n}));
 const SOUTH=new Set([1,3,8,11,17,30,32,33,37,39,45,47,49,50,51,52,53,54,55,56,57,58]);
 const defRate=c=>c===9?{home:400,desk:300,on:true}:c===16?{home:500,desk:350,on:true}:SOUTH.has(c)?{home:1200,desk:800,on:true}:{home:700,desk:450,on:true};
 const STATUSES=[["new","Nouvelle","#b8891f"],["confirmed","Confirmée","#2f6b58"],["shipped","Expédiée","#3a6fb0"],["delivered","Livrée","#1f4d3f"],["returned","Retournée","#b4412a"],["cancelled","Annulée","#7a7a7a"]];
-const TABS=[["accueil","Vue d'ensemble"],["commandes","Commandes"],["produits","Produits"],["landings","Landing pages"],["clients","Clients"],["promos","Codes promo"],["livraison","Tarifs livraison"],["transporteurs","Transporteurs"],["pixels","Pixels"],["avis","Avis"],["reglages","Réglages"]];
+const TABS=[["accueil","Vue d'ensemble"],["commandes","Commandes"],["produits","Produits"],["landings","Landing pages"],["formulaire","Formulaire"],["clients","Clients"],["promos","Codes promo"],["livraison","Tarifs livraison"],["transporteurs","Transporteurs"],["pixels","Pixels"],["avis","Avis"],["reglages","Réglages"]];
 const PF=[["name","Nom du produit","text","full"],["cat","Catégorie","text"],["sku","Référence (SKU)","text"],["price","Prix de vente (DA)","number"],["compare","Prix barré (DA), facultatif","number"],["stock","Stock (vide = illimité)","number"],["order","Ordre d'affichage (1 = premier)","number"],["mat","Matière","text"],["dims","Dimensions","text"],["tag","Texte de la vignette sans photo","text"],["color","Couleur de la vignette sans photo","color"],["desc","Description","textarea","full"]];
 const CF=[["brand","Nom de la boutique"],["topbar","Bandeau d'annonce en haut du site"],["heroTitle","Titre de la page d'accueil"],["heroText","Texte de la page d'accueil","ta"],["city","Ville"],["phone","Téléphone affiché"],["email","Email affiché"],["whatsapp","Numéro WhatsApp : 213 puis le numéro sans le 0 (ex. 213555123456)"],["faq","Questions fréquentes : une ligne pour la question, la ligne suivante pour la réponse","ta"],["shipText","Texte de la page Livraison","ta"],["terms","Conditions de vente (une ligne par paragraphe)","ta"]];
 const CARR=[
@@ -554,6 +556,7 @@ function bindLogin(){bindInst();let setup=false;
 /* ================= Tableau de bord ================= */
 const IC={
   home:'<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  form:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   box:'<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>',
   tag:'<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
   page:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
@@ -567,12 +570,12 @@ const IC={
   ext:'<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   out:'<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10"/>'};
 const svgI=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
-const NAVG=[[null,[["accueil","Accueil","home"],["commandes","Commandes","box"],["produits","Produits","tag"],["landings","Landing pages","page"],["clients","Clients","user"]]],
+const NAVG=[[null,[["accueil","Accueil","home"],["commandes","Commandes","box"],["produits","Produits","tag"],["landings","Landing pages","page"],["formulaire","Formulaire de commande","form"],["clients","Clients","user"]]],
   ["Marketing",[["promos","Codes promo","pct"],["pixels","Pixels","target"]]],
   ["Livraison",[["livraison","Tarifs et suppléments","truck"],["transporteurs","Transporteurs","link"]]],
   ["Boutique",[["avis","Avis clients","star"],["reglages","Réglages","gear"]]]];
 function admin(){const nNew=S.orders.filter(o=>confOf(o)==="pending").length,nRev=S.reviews.length;
-  const body={accueil:aHome,commandes:aOrders,produits:aProducts,landings:aLandings,clients:aClients,promos:aPromos,livraison:aShip,transporteurs:aCarriers,pixels:aPixels,avis:aReviews,reglages:aSettings}[S.tab]||aHome;
+  const body={accueil:aHome,commandes:aOrders,produits:aProducts,landings:aLandings,formulaire:aForm,clients:aClients,promos:aPromos,livraison:aShip,transporteurs:aCarriers,pixels:aPixels,avis:aReviews,reglages:aSettings}[S.tab]||aHome;
   const badge=k=>k==="commandes"&&nNew?`<em class="cnt2">${nNew}</em>`:k==="avis"&&nRev?`<em class="cnt2">${nRev}</em>`:"";
   return `<div class="ad"><aside class="snav ${S.navOpen?"open":""}" id="snav"><div class="brandbox"><b>${esc(cfg().brand)}</b><small>Tableau de bord</small></div>
   <nav>${NAVG.map(([g,items])=>`${g?`<div class="ngrp">${g}</div>`:""}${items.map(([k,l,i])=>`<button data-tab="${k}" class="${S.tab===k?"on":""}" ${S.tab===k?'aria-current="page"':""}>${svgI(i)}<span>${l}</span>${badge(k)}</button>`).join("")}`).join("")}</nav>
@@ -793,6 +796,34 @@ function bindEditor(){const d=S.editP;if(!d||!$("ed"))return;const re=()=>{$("ed
 const openP=p=>{S.editP=p?{...JSON.parse(JSON.stringify(p)),images:[...imgs(p)],variants:JSON.parse(JSON.stringify(p.variants||[])),_new:false}:{_new:true,active:true,color:"#1f4d3f",order:S.products.length+1,images:[],variants:[]};go();const e=$("ed");if(e)e.scrollIntoView({behavior:"smooth"})};
 
 /* ---- Landing pages ---- */
+
+/* ---------- Formulaire de commande des landing pages ---------- */
+const FDEF={lang:"ar",accent:"#3E2A1E",title:"",note:"",button:"",stickyText:"",thanks:"",address:"opt",commune:"req",desk:true,qty:true,promo:false,remark:false,summary:true,sticky:true};
+const fcfg=()=>({...FDEF,...(S.cfg.form||{})});
+const LANGS=[["ar","Arabe"],["fr","Français"],["both","Arabe + français"]];
+function fPreview(cfg,pid){const p=pid||(S.products.find(x=>x.active!==false)||S.products[0]||{}).id;if(!p)return `<p class="muted">Ajoutez un produit pour voir l'aperçu.</p>`;
+  const doc=`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base href="${location.origin}/"></head><body style="margin:0;padding:14px;background:#F2F1ED"><div id="kuvam-form" data-product="${esc(p)}" data-preview="1" data-source="preview" data-cfg="${esc(JSON.stringify(cfg))}"></div><script src="/form.js"><\/script></body></html>`;
+  return `<iframe class="fprev" title="Aperçu du formulaire" srcdoc="${esc(doc)}"></iframe>`}
+function aForm(){const f=fcfg(),sel=(id,opts,v)=>`<select id="${id}">${opts.map(([k,l])=>`<option value="${k}" ${v===k?"selected":""}>${l}</option>`).join("")}</select>`,ck=(id,v,l)=>`<label class="ck"><input type="checkbox" id="${id}" ${v?"checked":""}> ${l}</label>`;
+  return `<div class="row"><h1>Formulaire de commande</h1><div class="row"><button id="f_save">Enregistrer</button><span class="msg" id="fm"></span></div></div>
+  <p class="muted" style="margin:6px 0 14px">Le formulaire affiché sur toutes vos landing pages. Le prix, les offres et la livraison gratuite se règlent page par page, dans Landing pages.</p>
+  <div class="fsplit"><div>
+  <div class="panel"><h3>Langue et couleur</h3><div class="form-grid"><div><label for="f_lang">Langue du formulaire</label>${sel("f_lang",LANGS,f.lang)}</div><div><label for="f_accent">Couleur des boutons</label><input id="f_accent" type="color" value="${esc(f.accent)}" style="height:46px;padding:4px"></div></div></div>
+  <div class="panel"><h3>Champs demandés</h3><p class="muted">Le nom, le téléphone et la wilaya sont toujours demandés.</p><div class="form-grid">
+    <div><label for="f_address">Adresse</label>${sel("f_address",[["req","Obligatoire"],["opt","Facultative"],["off","Ne pas demander"]],f.address)}</div>
+    <div><label for="f_commune">Commune</label>${sel("f_commune",[["req","Obligatoire"],["opt","Facultative"]],f.commune)}</div></div>
+    <div class="fcks">${ck("f_desk",f.desk,"Proposer la livraison au bureau (stop desk)")}${ck("f_qty",f.qty,"Champ quantité (masqué si la page a des offres)")}${ck("f_promo",f.promo,"Champ code promo")}${ck("f_remark",f.remark,"Champ remarque du client")}${ck("f_summary",f.summary,"Récapitulatif du prix (produit, livraison, total)")}${ck("f_sticky",f.sticky,"Bouton « Commander » fixé en bas de l'écran sur téléphone")}</div></div>
+  <div class="panel"><h3>Textes</h3><p class="muted">Laissez vide pour le texte par défaut dans la langue choisie.</p><div class="form-grid">
+    <div><label for="f_title">Titre</label><input id="f_title" value="${esc(f.title)}" placeholder="اطلب الآن"></div>
+    <div><label for="f_button">Bouton de validation</label><input id="f_button" value="${esc(f.button)}" placeholder="تأكيد الطلب"></div>
+    <div><label for="f_stickyText">Bouton fixé en bas</label><input id="f_stickyText" value="${esc(f.stickyText)}" placeholder="اطلب الآن"></div>
+    <div><label for="f_note">Mention sous le prix (écrivez - pour la masquer)</label><input id="f_note" value="${esc(f.note)}" placeholder="الدفع عند الاستلام"></div>
+    <div class="full"><label for="f_thanks">Message après la commande</label><input id="f_thanks" value="${esc(f.thanks)}" placeholder="سنتصل بك لتأكيد الطلب قبل الإرسال."></div></div></div>
+  </div><div class="fprevw"><div class="row" style="margin-bottom:8px"><b>Aperçu</b><select id="f_pp" style="width:auto">${S.products.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></div><div id="fpv">${fPreview(f)}</div></div></div>`}
+function readForm(){const v=id=>$(id).value.trim(),c=id=>$(id).checked;return {lang:$("f_lang").value,accent:$("f_accent").value,address:$("f_address").value,commune:$("f_commune").value,desk:c("f_desk"),qty:c("f_qty"),promo:c("f_promo"),remark:c("f_remark"),summary:c("f_summary"),sticky:c("f_sticky"),title:v("f_title"),button:v("f_button"),stickyText:v("f_stickyText"),note:v("f_note"),thanks:v("f_thanks")}}
+function bindForm(){let tm=0;const upd=()=>{clearTimeout(tm);tm=setTimeout(()=>{$("fpv").innerHTML=fPreview(readForm(),$("f_pp").value)},350)};
+  document.querySelector(".fsplit").addEventListener("input",e=>{if(e.target.id!=="f_pp"){S.hold=true;upd()}});document.querySelector(".fsplit").addEventListener("change",upd);
+  $("f_save").onclick=async()=>{try{await API.send("PUT","/api/admin/doc/config/form",{...readForm(),t:Date.now()});S.hold=false;await loadAdmin();go();flash($("fm"),"Enregistré : appliqué à toutes les landing pages")}catch(e){flash($("fm"),e.message)}}}
 function aLandings(){const cnt=s=>S.orders.filter(o=>o.source==="landing:"+s),host=location.origin;
   return `<div class="row"><h1>Landing pages</h1><button id="addL">+ Nouvelle landing page</button></div>
   <p class="muted" style="margin:6px 0 14px">Chaque page a sa propre adresse : ${esc(host)}/p/<b>nom-de-la-page</b>. Le pixel et le formulaire de commande sont ajoutés automatiquement.</p>
@@ -800,11 +831,25 @@ function aLandings(){const cnt=s=>S.orders.filter(o=>o.source==="landing:"+s),ho
   <div class="panel"><table class="stack"><thead><tr><th>Adresse</th><th>Produit</th><th>Formulaire</th><th>Commandes</th><th>En ligne</th><th></th></tr></thead><tbody>
   ${S.landings.map(l=>{const os=cnt(l.id);return `<tr class="${l.active===false?"dim":""}"><td><a href="/p/${encodeURIComponent(l.id)}" target="_blank" rel="noopener"><b>/p/${esc(l.id)}</b></a>${l.title?`<br><small>${esc(l.title)}</small>`:""}</td><td>${esc(pname(l.pid))}</td><td>${l.mode==="marker"?"À l'endroit du repère":"En bas de page"}</td><td>${os.length} · ${fmt(sumT(os.filter(o=>o.status==="delivered")))} livrés</td><td>${l.active===false?"Non":"Oui"}</td><td><button class="ghost sm" data-el="${esc(l.id)}">Modifier</button></td></tr>`}).join("")||`<tr><td colspan="6">Aucune landing page pour le moment.</td></tr>`}</tbody></table></div>
   <div class="panel"><h3>Images pour vos pages</h3><p class="muted">Envoyez une image : son adresse s'affiche, à copier dans le HTML de la page (balise img).</p><input type="file" id="lmed" accept="image/*" style="margin-top:8px"><p id="lmedo" class="msg" style="word-break:break-all"></p></div>`}
+
+const offRow=(o={})=>`<div class="offrow"><input data-oq type="number" min="1" placeholder="Qté" value="${esc(o.qty||"")}" aria-label="Quantité"><input data-op type="number" min="0" placeholder="Prix total" value="${esc(o.price||"")}" aria-label="Prix total de l'offre"><input class="ofl" data-ol placeholder="Texte affiché (ex. 2 قطع)" value="${esc(o.label||"")}" aria-label="Texte affiché"><label class="ck" style="margin:0;white-space:nowrap"><input type="checkbox" data-of ${o.free?"checked":""}> Livraison gratuite</label><button type="button" class="ghost sm" data-orm aria-label="Retirer l'offre">×</button></div>`;
+function lPrice(d){const pr=S.products.find(p=>p.id===d.pid),vs=pr?(pr.variants||[]).filter(v=>v&&v.label):[];
+  return `<div class="full lprice"><h3 style="margin:0 0 4px">Prix sur cette page</h3><p class="muted" style="margin:0 0 6px">Le formulaire et les commandes de cette page suivent ces prix. Laissez vide pour garder le prix du produit${pr?` (${fmt(pr.price)})`:""}.</p>
+  <div class="form-grid"><div><label for="l_price">Prix de vente (DA)</label><input id="l_price" type="number" min="0" value="${esc(d.price||"")}" placeholder="${pr?esc(pr.price):""}"></div><div><label for="l_compare">Prix barré (DA)</label><input id="l_compare" type="number" min="0" value="${esc(d.compare||"")}" placeholder="facultatif"></div>
+  ${vs.length?`<div class="full"><label>Prix par ${esc((pr.optName||"option").toLowerCase())} (facultatif)</label><div class="form-grid">${vs.map((v,i)=>`<div><label for="l_vp${i}" style="font-weight:500">${esc(v.label)}</label><input id="l_vp${i}" data-lvp="${i}" type="number" min="0" value="${esc((d.vprices||{})[i]||"")}" placeholder="${esc(+v.price||"prix de la page")}"></div>`).join("")}</div></div>`:""}
+  <div class="full"><label>Offres par quantité (facultatif)</label><p class="muted" style="margin:0">Exemple : 1 pièce = 6 900 DA, 2 pièces = 12 900 DA avec livraison gratuite. Le client choisit une offre au lieu de taper une quantité.</p><div class="offrow offh" ${(d.offers||[]).length?"":"hidden"}><small>Quantité</small><small>Prix total (DA)</small><small class="ofl">Texte affiché (facultatif)</small></div><div id="l_offs">${(d.offers||[]).map(offRow).join("")}</div><button type="button" class="ghost sm" id="l_addo" style="margin-top:8px">+ Ajouter une offre</button></div>
+  <div class="full"><label class="ck"><input type="checkbox" id="l_free" ${d.freeShip?"checked":""}> Livraison gratuite sur toute cette page</label></div>
+  <div><label for="l_lang">Langue du formulaire sur cette page</label><select id="l_lang"><option value="">Comme le réglage général</option>${LANGS.map(([k,l])=>`<option value="${k}" ${d.lang===k?"selected":""}>${l}</option>`).join("")}</select></div>
+  <div><label for="l_acc">Couleur des boutons sur cette page</label><div class="row" style="flex-wrap:nowrap"><input id="l_acc" type="color" value="${esc(d.accent||fcfg().accent)}" style="height:46px;padding:4px;flex:1;width:auto"><label class="ck" style="margin:0;white-space:nowrap"><input type="checkbox" id="l_accon" ${d.accent?"checked":""}> Utiliser</label></div></div></div></div>`}
+function lPriceRead(){const n=id=>Math.max(0,+$(id).value||0),vp={};$$("[data-lvp]").forEach(i=>{if(+i.value>0)vp[i.dataset.lvp]=+i.value});
+  const offers=$$("#l_offs .offrow").map(r=>({qty:+r.querySelector("[data-oq]").value||0,price:+r.querySelector("[data-op]").value||0,label:r.querySelector("[data-ol]").value.trim(),free:r.querySelector("[data-of]").checked})).filter(o=>o.qty>0&&o.price>0);
+  return {price:n("l_price"),compare:n("l_compare"),vprices:vp,offers,freeShip:$("l_free").checked,lang:$("l_lang").value,accent:$("l_accon").checked?$("l_acc").value:""}}
 function lEditor(){const d=S.editL;return `<div class="panel" id="led"><div class="row"><h2>${d._new?"Nouvelle landing page":"Modifier /p/"+esc(d.id)}</h2><button class="ghost sm" id="ledc">Fermer</button></div>
   <div class="form-grid"><div><label for="l_slug">Adresse de la page</label><div class="row" style="flex-wrap:nowrap"><span class="muted">/p/</span><input id="l_slug" value="${esc(d.slug||"")}" placeholder="bianca" style="flex:1;width:auto"></div></div>
   <div><label for="l_pid">Produit commandé par le formulaire</label><select id="l_pid"><option value="">Choisir</option>${S.products.map(p=>`<option value="${esc(p.id)}" ${d.pid===p.id?"selected":""}>${esc(p.name)}</option>`).join("")}</select></div>
   <div><label for="l_title">Nom interne (facultatif)</label><input id="l_title" value="${esc(d.title||"")}" placeholder="ex. Bianca, pub décembre"></div>
   <div><label for="l_mode">Emplacement du formulaire</label><select id="l_mode"><option value="auto" ${d.mode!=="marker"?"selected":""}>Ajouté automatiquement en bas de la page</option><option value="marker" ${d.mode==="marker"?"selected":""}>À l'endroit du repère {{FORMULAIRE}} dans mon HTML</option></select></div>
+  ${lPrice(d)}
   <div class="full"><label for="l_html">Code HTML de la page</label><textarea id="l_html" class="code" rows="16" placeholder="Collez ici le HTML complet de votre landing page (de <!DOCTYPE html> à </html>)">${esc(d.html||"")}</textarea>
   <div class="row" style="margin-top:8px"><button type="button" class="ghost sm" id="l_paste">Coller le code copié</button><label class="ghost sm btn" style="margin:0;cursor:pointer">Charger un fichier .html<input type="file" id="l_file" accept=".html,.htm,text/html" hidden></label><span class="muted" id="l_size"></span></div>
   <p class="muted" style="margin-top:6px">Pour placer le formulaire vous-même, choisissez « À l'endroit du repère » et écrivez {{FORMULAIRE}} dans votre HTML. Un bouton « Commander » de votre page peut pointer vers #commander ou #kuvam-form.</p></div>
@@ -820,10 +865,13 @@ function bindLanding(){const d=S.editL;
   $("l_file").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{$("l_html").value=r.result;S.hold=true;size()};r.readAsText(f)};
   $("l_paste").onclick=async()=>{try{const t=await navigator.clipboard.readText();if(!t){flash($("lm"),"Le presse-papiers est vide");return}$("l_html").value=t;S.hold=true;size();flash($("lm"),"Code collé : "+$("l_size").textContent)}catch(_){flash($("lm"),"Collage refusé par le navigateur : utilisez « Charger un fichier .html »")}};
   $("ledc").onclick=()=>{S.editL=null;go()};
+  $("l_addo").onclick=()=>{$("l_offs").insertAdjacentHTML("beforeend",offRow());document.querySelector(".offh").hidden=false;S.hold=true};
+  $("l_offs").addEventListener("click",e=>{const b=e.target.closest("[data-orm]");if(b){b.parentElement.remove();S.hold=true}});
+  $("l_pid").addEventListener("change",()=>{Object.assign(S.editL,{pid:$("l_pid").value,slug:$("l_slug").value,title:$("l_title").value,mode:$("l_mode").value,html:$("l_html").value,active:$("l_on").checked,...lPriceRead(),vprices:{}});go()});
   $("l_save").onclick=async()=>{const slug=slugify($("l_slug").value);if(!slug){flash($("lm"),"Indiquez une adresse (lettres, chiffres, tirets)");return}
     if(!$("l_pid").value){flash($("lm"),"Choisissez le produit");return}
     if(d._new&&S.landings.some(l=>l.id===slug)){flash($("lm"),"Cette adresse existe déjà");return}
-    const body={pid:$("l_pid").value,title:$("l_title").value.trim(),mode:$("l_mode").value,html:$("l_html").value,active:$("l_on").checked,t:Date.now()};
+    const body={pid:$("l_pid").value,title:$("l_title").value.trim(),mode:$("l_mode").value,html:$("l_html").value,active:$("l_on").checked,...lPriceRead(),t:Date.now()};
     if(body.mode==="marker"&&!body.html.includes("{{FORMULAIRE}}")){flash($("lm"),"Le repère {{FORMULAIRE}} est absent de votre HTML");return}
     try{await API.send("PUT","/api/admin/doc/landings/"+encodeURIComponent(slug),body);if(!d._new&&d.id!==slug)await API.send("DELETE","/api/admin/doc/landings/"+encodeURIComponent(d.id));
       S.editL={...body,id:slug,slug,_new:false};S.hold=false;await loadAdmin();go();flash($("lm"),"Enregistré : "+location.origin+"/p/"+slug)}catch(e){flash($("lm"),e.message)}};
@@ -904,6 +952,7 @@ function bindAdmin(){$$("[data-tab]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.
   if(T==="commandes")bindOrders();
   if(T==="produits"){$("addP").onclick=()=>openP(null);$$("[data-edit]").forEach(b=>b.onclick=()=>openP(S.products.find(x=>x.id===b.dataset.edit)));bindEditor()}
   if(T==="landings")bindLanding();
+  if(T==="formulaire")bindForm();
   if(T==="clients"){$$("[data-blk]").forEach(b=>b.onclick=async()=>{const id=b.dataset.blk,c=S.customers.find(x=>x.id===id)||{};await S.db.doc("customers/"+id).set({name:b.dataset.nm,blocked:!c.blocked,t:Date.now()})});
     const cp=$("cpsubs");if(cp)cp.onclick=async()=>{try{await navigator.clipboard.writeText(S.subs.map(s=>s.email).join(", "));flash($("subm"),"Copié")}catch(_){flash($("subm"),"Copie refusée")}}}
   if(T==="promos"){$("p_save").onclick=async()=>{const code=$("p_code").value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g,""),val=+$("p_val").value;
