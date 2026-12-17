@@ -33,6 +33,24 @@ function init(env) {
 const getDoc = async (env, col, id) => { const r = await env.DB.prepare("SELECT data FROM docs WHERE col = ? AND id = ?").bind(col, id).first(); return r ? JSON.parse(r.data) : null; };
 const putDoc = (env, col, id, d) => env.DB.prepare("INSERT INTO docs (col, id, data, updated) VALUES (?, ?, ?, ?) ON CONFLICT (col, id) DO UPDATE SET data = excluded.data, updated = excluded.updated").bind(col, id, JSON.stringify(d), Date.now()).run();
 const delDoc = (env, col, id) => env.DB.prepare("DELETE FROM docs WHERE col = ? AND id = ?").bind(col, id).run();
+// Le HTML des landing pages peut peser jusqu'à 5 Mo : D1 limite une ligne à 2 Mo, il est donc rangé en morceaux.
+const LCHUNK = 400000; // caractères par morceau (≤ 1,6 Mo même en caractères accentués / arabes)
+async function putLanding(env, id, d) {
+  const html = String(d.html || ""), old = await getDoc(env, "landings", id), oldN = (old && old.htmlParts) || 0, n = Math.ceil(html.length / LCHUNK);
+  const st = [];
+  for (let i = 0; i < n; i++) st.push(env.DB.prepare("INSERT INTO docs (col, id, data, updated) VALUES ('lhtml', ?, ?, ?) ON CONFLICT (col, id) DO UPDATE SET data = excluded.data, updated = excluded.updated").bind(id + ":" + i, JSON.stringify(html.slice(i * LCHUNK, (i + 1) * LCHUNK)), Date.now()));
+  for (let i = n; i < oldN; i++) st.push(env.DB.prepare("DELETE FROM docs WHERE col = 'lhtml' AND id = ?").bind(id + ":" + i));
+  for (const q of st) await q.run();
+  const meta = { ...d, htmlParts: n }; delete meta.html;
+  await putDoc(env, "landings", id, meta);
+}
+async function getLanding(env, id) {
+  const d = await getDoc(env, "landings", id); if (!d || !d.htmlParts) return d;
+  const { results } = await env.DB.prepare("SELECT id, data FROM docs WHERE col = 'lhtml' AND id LIKE ?").bind(id + ":%").all();
+  const parts = []; for (const r of results) { const i = +r.id.slice(id.length + 1); if (i < d.htmlParts) parts[i] = JSON.parse(r.data); }
+  return { ...d, html: parts.join("") };
+}
+async function delLanding(env, id) { await env.DB.prepare("DELETE FROM docs WHERE col = 'lhtml' AND id LIKE ?").bind(id + ":%").run(); await delDoc(env, "landings", id); }
 const listCol = async (env, col, strip) => { const { results } = await env.DB.prepare("SELECT id, data FROM docs WHERE col = ?").bind(col).all(); return results.map(r => { const d = { ...JSON.parse(r.data), id: r.id }; if (strip) for (const k of strip) delete d[k]; return d; }); };
 const rateOf = (rates, c) => ({ ...defRate(c), ...((rates || {})[c] || {}) });
 // Suppléments de livraison (poids / volume) : ajoutés au tarif du transporteur.
@@ -314,7 +332,7 @@ async function createOrder(req, env, ctx) {
 
 /* ---------------- Landing pages ---------------- */
 async function landing(env, slug) {
-  const l = await getDoc(env, "landings", slug);
+  const l = await getLanding(env, slug);
   if (!l || l.active === false) return null;
   const form = `<div id="kuvam-form" data-product="${esc(l.pid)}" data-source="landing:${esc(slug)}"></div><script src="/form.js" defer></script>`;
   let html = String(l.html || "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>" + esc(l.title || slug) + "</title></head><body></body></html>");
@@ -430,18 +448,24 @@ export default {
         if (parts[0] === "all" && m === "GET") {
           const out = { config: {} };
           for (const c of (await listCol(env, "config"))) if (c.id !== "admin") out.config[c.id] = c;
-          await Promise.all(COLS.filter(c => c !== "config").map(async c => { out[c] = await listCol(env, c, c === "landings" ? ["html"] : null); }));
+          await Promise.all(COLS.filter(c => c !== "config").map(async c => { out[c] = await listCol(env, c, c === "landings" ? ["html", "htmlParts"] : null); }));
           out.carrierNames = Object.fromEntries(Object.entries(CARRIERS).map(([k, v]) => [k, v.name]));
           return json(out);
         }
         if (parts[0] === "doc" && COLS.includes(parts[1]) && parts[2] && !(parts[1] === "config" && parts[2] === "admin")) {
-          if (m === "GET") { const d = await getDoc(env, parts[1], parts[2]); return d ? json({ ...d, id: parts[2] }) : bad("Introuvable", 404); }
+          const isL = parts[1] === "landings";
+          if (m === "GET") { const d = isL ? await getLanding(env, parts[2]) : await getDoc(env, parts[1], parts[2]); return d ? json({ ...d, id: parts[2] }) : bad("Introuvable", 404); }
           if (m === "PUT") {
             const d = await req.json(); delete d.id;
+            if (isL) {
+              const hb = new TextEncoder().encode(String(d.html || "")).length;
+              if (hb > 5 * 1024 * 1024) return bad("Page trop lourde (" + (hb / 1048576).toFixed(1).replace(".", ",") + " Mo, maximum 5 Mo). Allégez les images de la page.", 413);
+              await putLanding(env, parts[2], d); return json({ ok: true });
+            }
             const s = JSON.stringify(d); if (s.length > 1900000) return bad("Trop volumineux (maximum 1,9 Mo). Allégez les images de la page.", 413);
             await putDoc(env, parts[1], parts[2], d); return json({ ok: true });
           }
-          if (m === "DELETE") { await delDoc(env, parts[1], parts[2]); return json({ ok: true }); }
+          if (m === "DELETE") { if (isL) await delLanding(env, parts[2]); else await delDoc(env, parts[1], parts[2]); return json({ ok: true }); }
         }
         if (parts[0] === "upload" && m === "POST") {
           const buf = await req.arrayBuffer();

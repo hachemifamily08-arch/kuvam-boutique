@@ -815,7 +815,7 @@ function bindLanding(){const d=S.editL;
   $$("[data-el]").forEach(b=>b.onclick=async()=>{try{const l=await API.get("/api/admin/doc/landings/"+encodeURIComponent(b.dataset.el));S.editL={...l,id:b.dataset.el,slug:b.dataset.el};go();$("led").scrollIntoView({behavior:"smooth"})}catch(e){alertBox(e.message)}});
   const med=$("lmed");if(med)med.onchange=async e=>{const f=e.target.files[0];if(!f)return;$("lmedo").textContent="Envoi…";try{const u=await S.assets.upload(f);$("lmedo").textContent=location.origin+u}catch(x){$("lmedo").textContent=x.message}};
   if(!d||!$("led"))return;
-  const size=()=>{const n=new Blob([$("l_html").value]).size;$("l_size").textContent=(n/1024).toFixed(0)+" Ko"+(n>1800000?" : trop lourd, maximum 1,8 Mo (allégez les images)":"")};size();
+  const size=()=>{const n=new Blob([$("l_html").value]).size;$("l_size").textContent=(n>1048576?(n/1048576).toFixed(2).replace(".",",")+" Mo":(n/1024).toFixed(0)+" Ko")+" sur 5 Mo"+(n>5242880?" : trop lourd (allégez les images)":"")};size();
   $("l_html").addEventListener("input",size);
   $("l_file").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{$("l_html").value=r.result;S.hold=true;size()};r.readAsText(f)};
   $("ledc").onclick=()=>{S.editL=null;go()};
