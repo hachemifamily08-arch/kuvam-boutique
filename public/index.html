@@ -806,7 +806,7 @@ function lEditor(){const d=S.editL;return `<div class="panel" id="led"><div clas
   <div><label for="l_title">Nom interne (facultatif)</label><input id="l_title" value="${esc(d.title||"")}" placeholder="ex. Bianca, pub décembre"></div>
   <div><label for="l_mode">Emplacement du formulaire</label><select id="l_mode"><option value="auto" ${d.mode!=="marker"?"selected":""}>Ajouté automatiquement en bas de la page</option><option value="marker" ${d.mode==="marker"?"selected":""}>À l'endroit du repère {{FORMULAIRE}} dans mon HTML</option></select></div>
   <div class="full"><label for="l_html">Code HTML de la page</label><textarea id="l_html" class="code" rows="16" placeholder="Collez ici le HTML complet de votre landing page (de <!DOCTYPE html> à </html>)">${esc(d.html||"")}</textarea>
-  <div class="row" style="margin-top:8px"><label class="ghost sm btn" style="margin:0;cursor:pointer">Charger un fichier .html<input type="file" id="l_file" accept=".html,.htm,text/html" hidden></label><span class="muted" id="l_size"></span></div>
+  <div class="row" style="margin-top:8px"><button type="button" class="ghost sm" id="l_paste">Coller le code copié</button><label class="ghost sm btn" style="margin:0;cursor:pointer">Charger un fichier .html<input type="file" id="l_file" accept=".html,.htm,text/html" hidden></label><span class="muted" id="l_size"></span></div>
   <p class="muted" style="margin-top:6px">Pour placer le formulaire vous-même, choisissez « À l'endroit du repère » et écrivez {{FORMULAIRE}} dans votre HTML. Un bouton « Commander » de votre page peut pointer vers #commander ou #kuvam-form.</p></div>
   <div class="full"><label class="ck"><input type="checkbox" id="l_on" ${d.active!==false?"checked":""}> Page en ligne</label></div></div>
   <div class="actions"><button type="button" id="l_save">Enregistrer</button>${d._new?"":`<a class="btn ghostl sm" href="/p/${encodeURIComponent(d.id)}" target="_blank" rel="noopener">Ouvrir la page</a><button type="button" class="danger" id="l_del">Supprimer</button>`}<span class="msg" id="lm"></span></div></div>`}
@@ -818,6 +818,7 @@ function bindLanding(){const d=S.editL;
   const size=()=>{const n=new Blob([$("l_html").value]).size;$("l_size").textContent=(n>1048576?(n/1048576).toFixed(2).replace(".",",")+" Mo":(n/1024).toFixed(0)+" Ko")+" sur 5 Mo"+(n>5242880?" : trop lourd (allégez les images)":"")};size();
   $("l_html").addEventListener("input",size);
   $("l_file").onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{$("l_html").value=r.result;S.hold=true;size()};r.readAsText(f)};
+  $("l_paste").onclick=async()=>{try{const t=await navigator.clipboard.readText();if(!t){flash($("lm"),"Le presse-papiers est vide");return}$("l_html").value=t;S.hold=true;size();flash($("lm"),"Code collé : "+$("l_size").textContent)}catch(_){flash($("lm"),"Collage refusé par le navigateur : utilisez « Charger un fichier .html »")}};
   $("ledc").onclick=()=>{S.editL=null;go()};
   $("l_save").onclick=async()=>{const slug=slugify($("l_slug").value);if(!slug){flash($("lm"),"Indiquez une adresse (lettres, chiffres, tirets)");return}
     if(!$("l_pid").value){flash($("lm"),"Choisissez le produit");return}
