@@ -355,10 +355,32 @@ async function landing(env, slug) {
 }
 
 /* ---------------- Routeur ---------------- */
+// Formulaire intégrable sur une page externe : ces adresses répondent aux autres sites.
+const CORS_RE = /^\/api\/(product\/|communes|promo|orders$)/;
+const CORSH = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type", "access-control-max-age": "86400" };
 export default {
   async fetch(req, env, ctx) {
+    const p0 = new URL(req.url).pathname;
+    if (!CORS_RE.test(p0)) return route(req, env, ctx);
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORSH });
+    const r = await route(req, env, ctx), h = new Headers(r.headers);
+    for (const k in CORSH) h.set(k, CORSH[k]);
+    return new Response(r.body, { status: r.status, headers: h });
+  },
+  async scheduled(event, env, ctx) { return scheduledRun(event, env, ctx); },
+};
+async function route(req, env, ctx) {
     const url = new URL(req.url), path = url.pathname, m = req.method;
     try {
+      // Formulaire pour page externe : <div id="kuvam-form" data-product="..."></div><script src="https://kuvam-decoration.com/embed.js" defer></script>
+      if (path === "/embed.js") {
+        await init(env);
+        const ids = await pixelIds(env), o = url.origin;
+        const js = `(function(){var O=${JSON.stringify(o)};window.KV_API=O;var b=document.getElementById("kuvam-form");` +
+          `function add(s){var e=document.createElement("script");e.src=O+s;e.defer=true;e.charset="utf-8";document.head.appendChild(e);return e}` +
+          `if(!(b&&b.getAttribute("data-pixels")==="non")&&!window.KV_PX){window.KV_PX=${JSON.stringify(ids).replace(/</g, "\\u003c")};add("/px.js")}add("/form.js")})();`;
+        return new Response(js, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=300", "access-control-allow-origin": "*" } });
+      }
       // Pages statiques (boutique) avec pixels injectés
       if ((path === "/" || path === "/index.html") && m === "GET") {
         await init(env);
@@ -523,9 +545,7 @@ export default {
     } catch (e) {
       return bad("Erreur du serveur : " + String(e && e.message || e).slice(0, 300), 500);
     }
-  },
-  // Tâche programmée (wrangler.jsonc › triggers) : suivi automatique des colis
-  async scheduled(event, env, ctx) {
+}
+async function scheduledRun(event, env, ctx) {
     ctx.waitUntil(init(env).then(() => syncAll(env)));
-  }
-};
+}

@@ -587,7 +587,7 @@ const inPeriod=o=>S.period==="all"?true:S.period==="0"?dayKey(o.created)===dayKe
 const sumT=a=>a.reduce((x,o)=>x+(+o.total||0),0);
 function agg(a,k,v){const m={};a.forEach(o=>{const key=k(o)||"—";m[key]=(m[key]||0)+v(o)});return Object.entries(m).sort((x,y)=>y[1]-x[1]).slice(0,6)}
 function hbars(e,f=x=>x){if(!e.length)return `<p class="muted">Pas encore de commandes sur cette période.</p>`;const mx=e[0][1]||1;return e.map(([k,n])=>`<div class="hbar"><span>${esc(k)}</span><div><i style="width:${n*100/mx}%"></i></div><b>${f(n)}</b></div>`).join("")}
-const srcName=s=>!s||s==="site"?"Boutique":s==="manuel"?"Saisie manuelle":String(s).startsWith("landing:")?"/p/"+String(s).slice(8):s;
+const srcName=s=>!s||s==="site"?"Boutique":s==="manuel"?"Saisie manuelle":String(s).startsWith("landing:")?"/p/"+String(s).slice(8):String(s).startsWith("externe:")?"Site externe "+String(s).slice(8):s;
 const pc=x=>x==null?"—":Math.round(x*100)+" %";
 function metrics(l){const decided=l.filter(o=>["confirmed","cancelled"].includes(confOf(o))),conf=l.filter(o=>confOf(o)==="confirmed"),
   sent=l.filter(o=>o.carrier||!["none"].includes(shipOf(o))),del=l.filter(o=>shipOf(o)==="delivered"),ret=l.filter(o=>shipOf(o)==="returned");
@@ -830,6 +830,10 @@ function aLandings(){const cnt=s=>S.orders.filter(o=>o.source==="landing:"+s),ho
   ${S.editL?lEditor():""}
   <div class="panel"><table class="stack"><thead><tr><th>Adresse</th><th>Produit</th><th>Formulaire</th><th>Commandes</th><th>En ligne</th><th></th></tr></thead><tbody>
   ${S.landings.map(l=>{const os=cnt(l.id);return `<tr class="${l.active===false?"dim":""}"><td><a href="/p/${encodeURIComponent(l.id)}" target="_blank" rel="noopener"><b>/p/${esc(l.id)}</b></a>${l.title?`<br><small>${esc(l.title)}</small>`:""}</td><td>${esc(pname(l.pid))}</td><td>${l.mode==="marker"?"À l'endroit du repère":"En bas de page"}</td><td>${os.length} · ${fmt(sumT(os.filter(o=>o.status==="delivered")))} livrés</td><td>${l.active===false?"Non":"Oui"}</td><td><button class="ghost sm" data-el="${esc(l.id)}">Modifier</button></td></tr>`}).join("")||`<tr><td colspan="6">Aucune landing page pour le moment.</td></tr>`}</tbody></table></div>
+  <div class="panel" id="extp"><h3>Formulaire sur une page externe</h3><p class="muted">Pour une page hébergée ailleurs (autre site, YouCan, Google Sites…). Collez ce code à l'endroit où le formulaire doit apparaître : il affiche les prix, les tarifs de livraison par wilaya, les communes, et les commandes arrivent ici avec vos pixels.</p>
+  <div class="form-grid" style="margin-top:8px"><div><label for="ex_src">Prix utilisés</label><select id="ex_src">${S.landings.map(l=>`<option value="L:${esc(l.id)}">Prix de la landing /p/${esc(l.id)}</option>`).join("")}${S.products.map(p=>`<option value="P:${esc(p.id)}">Prix du produit : ${esc(p.name)}</option>`).join("")}</select></div>
+  <div><label class="ck" style="margin-top:30px"><input type="checkbox" id="ex_px" checked> Ajouter mes pixels (décochez si la page a déjà les siens)</label></div></div>
+  <textarea id="ex_code" rows="3" readonly style="font-family:monospace;font-size:13px;margin-top:10px"></textarea><div class="row" style="justify-content:flex-start;margin-top:8px"><button type="button" class="sm" id="ex_copy">Copier le code</button><span class="msg" id="ex_m"></span></div></div>
   <div class="panel"><h3>Images pour vos pages</h3><p class="muted">Envoyez une image : son adresse s'affiche, à copier dans le HTML de la page (balise img).</p><input type="file" id="lmed" accept="image/*" style="margin-top:8px"><p id="lmedo" class="msg" style="word-break:break-all"></p></div>`}
 
 const offRow=(o={})=>`<div class="offrow"><input data-oq type="number" min="1" placeholder="Qté" value="${esc(o.qty||"")}" aria-label="Quantité"><input data-op type="number" min="0" placeholder="Prix total" value="${esc(o.price||"")}" aria-label="Prix total de l'offre"><input class="ofl" data-ol placeholder="Texte affiché (ex. 2 قطع)" value="${esc(o.label||"")}" aria-label="Texte affiché"><label class="ck" style="margin:0;white-space:nowrap"><input type="checkbox" data-of ${o.free?"checked":""}> Livraison gratuite</label><button type="button" class="ghost sm" data-orm aria-label="Retirer l'offre">×</button></div>`;
@@ -858,6 +862,9 @@ function lEditor(){const d=S.editL;return `<div class="panel" id="led"><div clas
 function bindLanding(){const d=S.editL;
   $("addL").onclick=()=>{S.editL={_new:true,mode:"auto",active:true};go();$("led").scrollIntoView({behavior:"smooth"})};
   $$("[data-el]").forEach(b=>b.onclick=async()=>{try{const l=await API.get("/api/admin/doc/landings/"+encodeURIComponent(b.dataset.el));S.editL={...l,id:b.dataset.el,slug:b.dataset.el};go();$("led").scrollIntoView({behavior:"smooth"})}catch(e){alertBox(e.message)}});
+  const exc=()=>{const v=$("ex_src").value||"",[k,id]=[v.slice(0,1),v.slice(2)],l=k==="L"?S.landings.find(x=>x.id===id):null,pid=l?l.pid:id;
+    $("ex_code").value=`<div id="kuvam-form" data-product="${pid}"${l?` data-landing="${id}"`:""}${$("ex_px").checked?"":` data-pixels="non"`}></div>\n<script src="${location.origin}/embed.js" defer><\/script>`};
+  if($("ex_src")){exc();$("ex_src").onchange=exc;$("ex_px").onchange=exc;$("ex_copy").onclick=async()=>{try{await navigator.clipboard.writeText($("ex_code").value);flash($("ex_m"),"Code copié")}catch(_){$("ex_code").select();flash($("ex_m"),"Sélectionné : copiez-le")}}}
   const med=$("lmed");if(med)med.onchange=async e=>{const f=e.target.files[0];if(!f)return;$("lmedo").textContent="Envoi…";try{const u=await S.assets.upload(f);$("lmedo").textContent=location.origin+u}catch(x){$("lmedo").textContent=x.message}};
   if(!d||!$("led"))return;
   const size=()=>{const n=new Blob([$("l_html").value]).size;$("l_size").textContent=(n>1048576?(n/1048576).toFixed(2).replace(".",",")+" Mo":(n/1024).toFixed(0)+" Ko")+" sur 5 Mo"+(n>5242880?" : trop lourd (allégez les images)":"")};size();
