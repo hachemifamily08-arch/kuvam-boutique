@@ -57,6 +57,8 @@ const listCol = async (env, col, strip) => { const { results } = await env.DB.pr
 const rateOf = (rates, c) => ({ ...defRate(c), ...((rates || {})[c] || {}) });
 // Suppléments de livraison (poids / volume) : ajoutés au tarif du transporteur.
 // Une règle s'applique si sa liste de pages est vide ou contient la page de la commande, et pareil pour les produits.
+// Offres de livraison (gratuite, prix fixe, remise) : la même fonction tourne dans le formulaire et ici.
+function dealShip(deals, c) { var best = { ship: c.base, label: "" }; (deals || []).forEach(function (d) { if (!d || d.active === false) return; if ((d.pages || []).length && d.pages.indexOf(c.src) < 0) return; if ((d.products || []).length && d.products.indexOf(c.pid) < 0) return; if ((d.wilayas || []).length && d.wilayas.map(Number).indexOf(+c.w) < 0) return; if (d.ship && d.ship !== "both" && d.ship !== c.sh) return; if (+d.minTotal && c.sub < +d.minTotal) return; if (+d.minQty && c.q < +d.minQty) return; var v = +d.value || 0, s = d.type === "free" ? 0 : d.type === "fixed" ? Math.min(c.base, v) : d.type === "pct" ? Math.round(c.base * (1 - Math.min(100, v) / 100)) : Math.max(0, c.base - v); if (s < best.ship) best = { ship: s, label: d.label || d.name || "" }; }); return best; }
 const extrasFor = (list, src, pid, sh, q) => (list || []).filter(e => e && e.active !== false && (!(e.pages || []).length || e.pages.includes(src)) && (!(e.products || []).length || e.products.includes(pid)))
   .reduce((a, e) => a + (+(sh === "desk" ? e.desk : e.home) || 0) * (e.perUnit ? q : 1), 0);
 
@@ -323,7 +325,9 @@ async function createOrder(req, env, ctx) {
   const src = admin0 && b.source === "manuel" ? "manuel" : String(b.source || "site").slice(0, 80);
   const shipExtra = extrasFor(shipDoc.extras, src, p.id || b.pid, shipType, qty);
   const freeShip = !!(LP && (LP.freeShip || (offer && offer.free)));
-  const ship = freeShip ? 0 : (shipType === "home" ? +rt.home : +rt.desk) + shipExtra;
+  const base0 = (shipType === "home" ? +rt.home : +rt.desk) + shipExtra;
+  const deal = freeShip ? { ship: 0, label: "" } : dealShip(shipDoc.deals, { src, pid: p.id || String(b.pid), sh: shipType, q: qty, sub: sub - disc, w, base: base0 });
+  const ship = freeShip ? 0 : deal.ship;
   // Commande en double (même téléphone, même produit, moins de 15 min) : on renvoie la première.
   const admin = await isAdmin(req, env);
   const dup = admin ? null : await env.DB.prepare("SELECT data FROM docs WHERE col = 'orders' AND json_extract(data, '$.phone') = ? AND json_extract(data, '$.pid') = ? AND updated > ? LIMIT 1").bind(phone, p.id || b.pid, Date.now() - 15 * 60e3).first();
@@ -333,7 +337,7 @@ async function createOrder(req, env, ctx) {
   const channel = admin && b.channel === "manuel" ? "manuel" : /insta|^ig/.test(utm) ? "instagram" : /face|^fb|meta/.test(utm) ? "facebook" : /tiktok|^tt/.test(utm) ? "tiktok" : /snap/.test(utm) ? "snapchat" : /google|^gads/.test(utm) ? "google" : b.fbclid ? "facebook" : b.ttclid ? "tiktok" : b.gclid ? "google" : "direct";
   const t = Date.now(), num = "KV" + t.toString(36).toUpperCase().slice(-6) + Math.random().toString(36).slice(2, 4).toUpperCase();
   const cust = await getDoc(env, "customers", phone);
-  const o = { num, n: ((mx && mx.m) || 0) + 1, channel, conf: "pending", ship: "none", created: t, status: "new", pid: p.id || b.pid, product: p.name, variant: vi >= 0 ? vs[vi].label : "", vi, qty, unit, subtotal: sub, discount: disc, promo, shipping: ship, shipExtra: freeShip ? 0 : shipExtra, shipType, total: sub - disc + ship, name, phone, wilayaCode: w, wilaya: WN[w - 1], commune, address: shipType === "home" ? address : "", tracking: "", note: String(b.remark || "").trim().slice(0, 300), offer: offer ? (offer.label || offer.qty + " pièces") : "", freeShip, stockDone: false, history: [{ s: "new", t }], source: src, pageUrl: String(b.pageUrl || "").slice(0, 300), fbclid: String(b.fbclid || "").slice(0, 200), ttclid: String(b.ttclid || "").slice(0, 200), blocked: !!(cust && cust.blocked) };
+  const o = { num, n: ((mx && mx.m) || 0) + 1, channel, conf: "pending", ship: "none", created: t, status: "new", pid: p.id || b.pid, product: p.name, variant: vi >= 0 ? vs[vi].label : "", vi, qty, unit, subtotal: sub, discount: disc, promo, shipping: ship, shipExtra: freeShip ? 0 : shipExtra, shipDeal: deal.label && deal.ship < base0 ? deal.label : "", shipType, total: sub - disc + ship, name, phone, wilayaCode: w, wilaya: WN[w - 1], commune, address: shipType === "home" ? address : "", tracking: "", note: String(b.remark || "").trim().slice(0, 300), offer: offer ? (offer.label || offer.qty + " pièces") : "", freeShip, stockDone: false, history: [{ s: "new", t }], source: src, pageUrl: String(b.pageUrl || "").slice(0, 300), fbclid: String(b.fbclid || "").slice(0, 200), ttclid: String(b.ttclid || "").slice(0, 200), blocked: !!(cust && cust.blocked) };
   await putDoc(env, "orders", num, o);
   ctx.waitUntil(serverEvents(env, req, o).catch(() => {}));
   return json({ num, total: o.total });
@@ -405,7 +409,7 @@ async function route(req, env, ctx) {
       /* --- API publique --- */
       if (path === "/api/public" && m === "GET") {
         const [site, ship, products, reviews] = await Promise.all([getDoc(env, "config", "site"), getDoc(env, "config", "shipping"), listCol(env, "products"), listCol(env, "reviewsPublic")]);
-        return json({ site: site || {}, shipping: (ship || {}).rates || null, extras: (ship || {}).extras || [], products: products.filter(p => p.active !== false), reviews });
+        return json({ site: site || {}, shipping: (ship || {}).rates || null, extras: (ship || {}).extras || [], deals: ((ship || {}).deals || []).filter(d => d.active !== false), products: products.filter(p => p.active !== false), reviews });
       }
       if (path.startsWith("/api/product/") && m === "GET") {
         const p = await getDoc(env, "products", decodeURIComponent(path.slice(13)));
@@ -415,7 +419,7 @@ async function route(req, env, ctx) {
         const pidQ = decodeURIComponent(path.slice(13)), lOk = ld && ld.pid === pidQ;
         const fcfg = { ...(form || {}) }; if (lOk && ld.lang) fcfg.lang = ld.lang; if (lOk && ld.accent) fcfg.accent = ld.accent;
         const rates = {}; for (let c = 1; c <= 58; c++) rates[c] = rateOf((ship || {}).rates, c);
-        return json({ product: { ...p, id: p.id || decodeURIComponent(path.slice(13)) }, rates, extras: (ship || {}).extras || [], wilayas: WN, form: fcfg, landing: lOk ? landingPricing(ld) : null, site: { brand: (site || {}).brand || "Kuvam Décorations", whatsapp: (site || {}).whatsapp || "" } });
+        return json({ product: { ...p, id: p.id || decodeURIComponent(path.slice(13)) }, rates, extras: (ship || {}).extras || [], deals: ((ship || {}).deals || []).filter(d => d.active !== false), wilayas: WN, form: fcfg, landing: lOk ? landingPricing(ld) : null, site: { brand: (site || {}).brand || "Kuvam Décorations", whatsapp: (site || {}).whatsapp || "" } });
       }
       if (path === "/api/communes" && m === "GET") {
         const w = parseInt(url.searchParams.get("w"), 10);

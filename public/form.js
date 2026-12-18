@@ -32,11 +32,12 @@
     "#kuvam-form .kv-ship label{display:flex;align-items:center;gap:8px;margin:0;border:1px solid var(--kv-line);border-radius:12px;padding:11px 12px;font-weight:700;cursor:pointer}#kuvam-form .kv-ship input{width:auto;accent-color:var(--kv-accent)}#kuvam-form .kv-ship b{margin-inline-start:auto;white-space:nowrap}" +
     "#kuvam-form .kv-sum{margin-top:14px;border-top:1px solid var(--kv-line);padding-top:8px}#kuvam-form .kv-sum div{display:flex;justify-content:space-between;padding:3px 0}#kuvam-form .kv-tot{font-weight:800;font-size:19px}" +
     "#kuvam-form button[type=submit]{width:100%;margin-top:14px;border:0;border-radius:999px;padding:16px;font:inherit;font-weight:800;font-size:19px;background:var(--kv-accent);color:#fff;cursor:pointer}#kuvam-form button:disabled{opacity:.5}" +
-    "#kuvam-form .kv-err{color:#b4412a;font-weight:700;margin:10px 0 0}#kuvam-form .kv-note{font-size:14px;font-weight:600;background:#F2EEE6;border-radius:10px;padding:8px 12px;margin:6px 0}#kuvam-form .kv-done{text-align:center}#kuvam-form .kv-hp{position:absolute;left:-9999px}" +
+    "#kuvam-form .kv-err{color:#b4412a;font-weight:700;margin:10px 0 0}#kuvam-form .kv-note{font-size:14px;font-weight:600;background:#F2EEE6;border-radius:10px;padding:8px 12px;margin:6px 0}#kuvam-form .kv-deal{background:var(--kv-accent);color:#fff}#kuvam-form .kv-done{text-align:center}#kuvam-form .kv-hp{position:absolute;left:-9999px}" +
     "#kuvam-form[dir=rtl] input[type=tel]{direction:ltr;text-align:right}" +
     ".kv-stick{position:fixed;left:0;right:0;bottom:0;z-index:9999;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(255,255,255,.96);box-shadow:0 -6px 20px rgba(0,0,0,.12);transform:translateY(110%);transition:transform .25s}.kv-stick.show{transform:none}.kv-stick button{display:block;width:100%;max-width:560px;margin:0 auto;border:0;border-radius:999px;padding:15px;font:800 18px system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;color:#fff;cursor:pointer}" +
     "@media(max-width:480px){#kuvam-form .kv-2{grid-template-columns:1fr}}";
   document.head.appendChild(st);
+  function dealShip(deals, c) { var best = { ship: c.base, label: "" }; (deals || []).forEach(function (d) { if (!d || d.active === false) return; if ((d.pages || []).length && d.pages.indexOf(c.src) < 0) return; if ((d.products || []).length && d.products.indexOf(c.pid) < 0) return; if ((d.wilayas || []).length && d.wilayas.map(Number).indexOf(+c.w) < 0) return; if (d.ship && d.ship !== "both" && d.ship !== c.sh) return; if (+d.minTotal && c.sub < +d.minTotal) return; if (+d.minQty && c.q < +d.minQty) return; var v = +d.value || 0, s = d.type === "free" ? 0 : d.type === "fixed" ? Math.min(c.base, v) : d.type === "pct" ? Math.round(c.base * (1 - Math.min(100, v) / 100)) : Math.max(0, c.base - v); if (s < best.ship) best = { ship: s, label: d.label || d.name || "" }; }); return best; }
   var langOf = function (f) { return f.lang === "fr" || f.lang === "both" ? f.lang : "ar"; };
   var L0 = langOf(over || {}), T0 = TX[L0 === "fr" ? "fr" : "ar"];
   box.innerHTML = '<p style="text-align:center;opacity:.7">' + T0.loading + '</p>';
@@ -62,7 +63,7 @@
     var compare = function () { return +LP.price ? +LP.compare : +p.compare; };
     var wname = function (i) { var n = String(i + 1).padStart(2, "0"); return lang === "fr" ? n + " - " + D.wilayas[i] : lang === "both" ? n + " - " + WAR[i] + " \u00b7 " + D.wilayas[i] : n + " - " + WAR[i]; };
     var optTag = function (key) { return key === "req" ? "" : " <small>(" + esc(T.opt) + ")</small>"; };
-    box.innerHTML = '<form novalidate><h3>' + txt(F.title, "title") + '</h3><div class="kv-price" id="kv-pp"></div>' + (F.note === "-" ? "" : '<div class="kv-note">' + txt(F.note, "note") + (LP.freeShip ? " \u00b7 " + lab("freeShip") : "") + '</div>') +
+    box.innerHTML = '<form novalidate><h3>' + txt(F.title, "title") + '</h3><div class="kv-price" id="kv-pp"></div>' + (F.note === "-" ? "" : '<div class="kv-note">' + txt(F.note, "note") + (LP.freeShip ? " \u00b7 " + lab("freeShip") : "") + '</div>') + (D.deals || []).filter(function (d) { return d.label && (!(d.pages || []).length || d.pages.indexOf(source) >= 0) && (!(d.products || []).length || d.products.indexOf(pid) >= 0); }).map(function (d) { return '<div class="kv-note kv-deal">' + esc(d.label) + '</div>'; }).join("") +
       (vs.length ? '<label>' + esc(p.optName || T.option) + '</label><div class="kv-opts">' + vs.map(function (v, i) { return '<button type="button" class="kv-opt" data-v="' + i + '"' + (out(v) ? " disabled" : "") + '>' + esc(v.label) + '</button>'; }).join("") + '</div>' : "") +
       (offers.length ? '<label>' + lab("qty") + '</label><div class="kv-offs">' + offers.map(function (o, i) { var full = unit() * o.qty, sv = full - o.price; return '<button type="button" class="kv-off" data-o="' + i + '"><i></i><b><span>' + esc(o.label || (o.qty + " " + T.pcs)) + '</span>' + (sv > 0 || o.free ? '<span class="kv-bdg">' + (sv > 0 ? '<em><bdi>' + esc(T.save) + " " + fmt(sv) + '</bdi></em>' : "") + (o.free ? '<em>' + esc(T.freeShip) + '</em>' : "") + '</span>' : "") + '</b><strong>' + fmt(o.price) + '</strong></button>'; }).join("") + '</div>' : "") +
       '<div class="kv-2"><div><label for="kv-fn">' + lab("name") + '</label><input id="kv-fn" autocomplete="name"></div><div><label for="kv-ph">' + lab("phone") + '</label><input id="kv-ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="05XX XX XX XX"></div></div>' +
@@ -79,12 +80,15 @@
     var calc = function () {
       var q = qty(), w = +$("kv-wi").value, sh = box.querySelector("[name=kv-sh]:checked").value, rt = w ? rates[w] : null;
       var free = LP.freeShip || (oi >= 0 && offers[oi].free);
-      var shp = function (t) { return free ? T.free : fmt((t === "home" ? +rt.home : +rt.desk) + extra(t, q)); };
+      var sub0 = oi >= 0 ? +offers[oi].price : unit() * q;
+      var bse = function (t) { return (t === "home" ? +rt.home : +rt.desk) + extra(t, q); };
+      var dl = function (t, sb) { return dealShip(D.deals, { src: source, pid: pid, sh: t, q: q, sub: sb, w: w, base: bse(t) }); };
+      var shp = function (t) { if (free) return T.free; var d = dl(t, sub0); return d.ship === 0 ? T.free : fmt(d.ship); };
       if ($("kv-ph1")) { $("kv-ph1").textContent = rt ? shp("home") : ""; $("kv-ph2").textContent = rt ? shp("desk") : ""; }
       if ($("kv-adw")) $("kv-adw").style.display = sh === "home" ? "" : "none";
       var sub = oi >= 0 ? +offers[oi].price : unit() * q, disc = 0; if (promo && !(promo.min && sub < promo.min)) disc = promo.type === "pct" ? Math.round(sub * promo.value / 100) : Math.min(sub, +promo.value);
-      var ship = rt && !free ? (sh === "home" ? +rt.home : +rt.desk) + extra(sh, q) : 0;
-      $("kv-sum").innerHTML = '<div><span>' + esc(T.product) + (q > 1 ? " \u00d7" + q : "") + '</span><span>' + fmt(sub) + '</span></div>' + (disc ? '<div><span>' + esc(T.discount) + '</span><span>-' + fmt(disc) + '</span></div>' : "") + '<div><span>' + esc(T.shipping) + '</span><span>' + (free ? esc(T.free) : rt ? fmt(ship) : esc(T.pickW)) + '</span></div><div class="kv-tot"><span>' + esc(T.total) + '</span><span>' + fmt(sub - disc + ship) + '</span></div>';
+      var dd = rt && !free ? dl(sh, sub - disc) : null, ship = dd ? dd.ship : 0;
+      $("kv-sum").innerHTML = '<div><span>' + esc(T.product) + (q > 1 ? " \u00d7" + q : "") + '</span><span>' + fmt(sub) + '</span></div>' + (disc ? '<div><span>' + esc(T.discount) + '</span><span>-' + fmt(disc) + '</span></div>' : "") + '<div><span>' + esc(T.shipping) + '</span><span>' + (free || (rt && ship === 0) ? esc(T.free) : rt ? fmt(ship) : esc(T.pickW)) + '</span></div>' + (dd && dd.label && dd.ship < bse(sh) ? '<div style="font-size:13px;opacity:.75"><span>' + esc(dd.label) + '</span><span></span></div>' : "") + '<div class="kv-tot"><span>' + esc(T.total) + '</span><span>' + fmt(sub - disc + ship) + '</span></div>';
       return { q: q, w: w, sh: sh, total: sub - disc + ship };
     };
     var showVar = function () {
