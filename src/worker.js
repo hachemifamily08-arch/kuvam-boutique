@@ -346,15 +346,22 @@ async function createOrder(req, env, ctx) {
 }
 
 /* ---------------- Landing pages ---------------- */
+// Premier <form> de la page qui n'est pas dans un <script> (un formulaire écrit en JavaScript ne doit pas être touché).
+function ownForm(html) {
+  const re = /<form[\s>]|<script[\s>][\s\S]*?<\/script>/gi; let m;
+  while ((m = re.exec(html))) if (/^<form/i.test(m[0]) && html.toLowerCase().indexOf("</form>", m.index) > 0) return m.index;
+  return -1;
+}
 async function landing(env, slug) {
   const l = await getLanding(env, slug);
   if (!l || l.active === false) return null;
   const form = `<div id="kuvam-form" data-product="${esc(l.pid)}" data-source="landing:${esc(slug)}"></div><script src="/form.js" defer></script>`;
   let html = String(l.html || "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>" + esc(l.title || slug) + "</title></head><body></body></html>");
   if (html.includes("{{FORMULAIRE}}")) html = html.split("{{FORMULAIRE}}").join(form);
-  else if (/<form[\s>][\s\S]*?<\/form>/i.test(html)) {
+  else if (ownForm(html) >= 0) {
     // La page a son propre formulaire (il ne connaît pas les offres et n'envoie rien ici) : on le remplace, au même endroit, par le formulaire Kuvam.
-    html = html.replace(/<form[\s>][\s\S]*?<\/form>/i, `<div style="max-width:560px;margin:0 auto">${form}</div>`);
+    const i = ownForm(html), j = html.toLowerCase().indexOf("</form>", i) + 7;
+    html = html.slice(0, i) + `<div style="max-width:560px;margin:0 auto">${form}</div>` + html.slice(j);
   } else {
     const block = `<section id="commander" style="max-width:560px;margin:32px auto;padding:0 16px">${form}</section>`;
     html = /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, block + "</body>") : html + block;
