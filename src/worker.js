@@ -615,6 +615,12 @@ async function route(req, env, ctx) {
         }
         if (parts[0] === "sync" && m === "POST") return json(await syncAll(env, 60));
         if (parts[0] === "lastsync" && m === "GET") return json((await getDoc(env, "cache", "lastsync")) || {});
+        // Renvoyer l'achat d'une commande aux API Conversions (même identifiant : Meta et TikTok ne le comptent qu'une fois).
+        if (parts[0] === "capi" && parts[1] && m === "POST") {
+          const o = await getDoc(env, "orders", decodeURIComponent(parts[1])); if (!o) return bad("Commande introuvable", 404);
+          try { await serverEvents(env, req, { ...o, num: o.num || decodeURIComponent(parts[1]) }); } catch (e) { return json({ ok: false, error: String(e && e.message || e) }); }
+          const cur = await getDoc(env, "orders", decodeURIComponent(parts[1])); return json({ ok: true, capi: (cur || {}).capi || null });
+        }
         if (["ship", "label", "track", "test"].includes(parts[0])) {
           const conf = (await getDoc(env, "config", "carriers")) || {};
           if (parts[0] === "test") {
@@ -622,12 +628,6 @@ async function route(req, env, ctx) {
             try { const t = await C.test(conf[k] || {}); return json(typeof t === "object" ? t : { ok: !!t }); } catch (e) { return json({ ok: false, error: "Connexion impossible : " + String(e.message || e) }); }
           }
           const o = await getDoc(env, "orders", parts[1]); if (!o) return bad("Commande introuvable", 404);
-          // Renvoyer l'achat d'une commande aux API Conversions (même identifiant : Meta et TikTok ne le comptent qu'une fois).
-          if (parts[0] === "capi" && parts[1] && m === "POST") {
-            const o = await getDoc(env, "orders", decodeURIComponent(parts[1])); if (!o) return bad("Commande introuvable", 404);
-            try { await serverEvents(env, req, { ...o, num: o.num || decodeURIComponent(parts[1]) }); } catch (e) { return json({ ok: false, error: String(e && e.message || e) }); }
-            const cur = await getDoc(env, "orders", decodeURIComponent(parts[1])); return json({ ok: true, capi: (cur || {}).capi || null });
-          }
           if (parts[0] === "ship" && m === "POST") {
             const b = await req.json().catch(() => ({})), k = b.carrier || conf.default, C = CARRIERS[k];
             if (!C) return bad("Choisissez un transporteur.");
