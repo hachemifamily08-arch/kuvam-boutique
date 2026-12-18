@@ -287,6 +287,8 @@ async function syncAll(env, max = 120) {
 async function createOrder(req, env, ctx) {
   const b = await req.json().catch(() => ({}));
   if (b.website) return json({ num: "KV0", total: 0 }); // piège à robots
+  const srcL = String(b.source || "").startsWith("landing:") ? await getDoc(env, "landings", String(b.source).slice(8)) : null;
+  if (srcL && srcL.pid) b.pid = srcL.pid;
   const p = await getDoc(env, "products", String(b.pid || ""));
   if (!p || p.active === false) return bad("Produit indisponible.");
   const vs = (p.variants || []).filter(v => v && v.label);
@@ -412,14 +414,16 @@ async function route(req, env, ctx) {
         return json({ site: site || {}, shipping: (ship || {}).rates || null, extras: (ship || {}).extras || [], deals: ((ship || {}).deals || []).filter(d => d.active !== false), products: products.filter(p => p.active !== false), reviews });
       }
       if (path.startsWith("/api/product/") && m === "GET") {
-        const p = await getDoc(env, "products", decodeURIComponent(path.slice(13)));
-        if (!p || p.active === false) return bad("Produit indisponible", 404);
+        // La landing page fait foi : si le code de la page vise un autre produit, on prend celui de la landing.
         const ls = url.searchParams.get("l");
         const [site, ship, form, ld] = await Promise.all([getDoc(env, "config", "site"), getDoc(env, "config", "shipping"), getDoc(env, "config", "form"), ls ? getDoc(env, "landings", ls) : null]);
-        const pidQ = decodeURIComponent(path.slice(13)), lOk = ld && ld.pid === pidQ;
+        const pidQ = ld && ld.pid ? ld.pid : decodeURIComponent(path.slice(13));
+        const p = await getDoc(env, "products", pidQ);
+        if (!p || p.active === false) return bad("Produit indisponible", 404);
+        const lOk = !!(ld && ld.pid === pidQ);
         const fcfg = { ...(form || {}) }; if (lOk && ld.lang) fcfg.lang = ld.lang; if (lOk && ld.accent) fcfg.accent = ld.accent;
         const rates = {}; for (let c = 1; c <= 58; c++) rates[c] = rateOf((ship || {}).rates, c);
-        return json({ product: { ...p, id: p.id || decodeURIComponent(path.slice(13)) }, rates, extras: (ship || {}).extras || [], deals: ((ship || {}).deals || []).filter(d => d.active !== false), wilayas: WN, form: fcfg, landing: lOk ? landingPricing(ld) : null, site: { brand: (site || {}).brand || "Kuvam Décorations", whatsapp: (site || {}).whatsapp || "" } });
+        return json({ product: { ...p, id: pidQ }, rates, extras: (ship || {}).extras || [], deals: ((ship || {}).deals || []).filter(d => d.active !== false), wilayas: WN, form: fcfg, landing: lOk ? landingPricing(ld) : null, site: { brand: (site || {}).brand || "Kuvam Décorations", whatsapp: (site || {}).whatsapp || "" } });
       }
       if (path === "/api/communes" && m === "GET") {
         const w = parseInt(url.searchParams.get("w"), 10);

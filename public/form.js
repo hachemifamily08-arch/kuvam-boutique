@@ -12,6 +12,7 @@
   var pid = box.getAttribute("data-product"), source = lp ? "landing:" + lp : box.getAttribute("data-source") || (API ? "externe:" + location.hostname : "landing:" + location.pathname);
   var preview = box.getAttribute("data-preview") === "1", over = null;
   try { over = JSON.parse(box.getAttribute("data-cfg") || "null"); } catch (e) {}
+  if (!lp && !box.getAttribute("data-source") && !API) { var mp = location.pathname.match(/^\/p\/([^\/?#]+)/); if (mp) source = "landing:" + decodeURIComponent(mp[1]); }
   var slug = source.indexOf("landing:") === 0 ? source.slice(8) : "";
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var unl = function (x) { return x === "" || x == null; };
@@ -51,6 +52,7 @@
     box.setAttribute("dir", rtl ? "rtl" : "ltr"); box.setAttribute("lang", lang === "fr" ? "fr" : "ar");
     if (F.accent) box.style.setProperty("--kv-accent", F.accent);
     if (!D.product) { box.innerHTML = '<p class="kv-err">' + T.eOff + '</p>'; return; }
+    pid = D.product.id || pid;
     var p = D.product, LP = D.landing || {}, vs = (p.variants || []).filter(function (v) { return v && v.label; }), rates = D.rates;
     if (over && over.landing) LP = over.landing;
     var offers = (LP.offers || []).filter(function (o) { return o && +o.qty > 0 && +o.price > 0; }).sort(function (a, b) { return a.qty - b.qty; });
