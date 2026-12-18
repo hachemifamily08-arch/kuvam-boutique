@@ -138,6 +138,22 @@
           box.scrollIntoView({ behavior: "smooth", block: "center" });
         }).catch(function () { b.disabled = false; b.textContent = label0; err(T.eNet); });
     });
+    // Les offres affichees dans la page (cartes "1 piece", "2 pieces"...) choisissent l'offre du formulaire : un clic sur une carte qui contient le prix d'une offre la selectionne.
+    if (offers.length) document.addEventListener("click", function (e) {
+      if (box.contains(e.target)) return;
+      var el = e.target, n = 0;
+      while (el && el !== document.body && n++ < 7) {
+        var t = (el.textContent || "").replace(/[\u0660-\u0669]/g, function (d) { return d.charCodeAt(0) - 1632; });
+        if (t.length > 600) break;
+        var nums = (t.match(/\d{1,3}(?:[\s\u00a0\u202f.,]\d{3})+|\d{4,6}/g) || []).map(function (x) { return +x.replace(/\D/g, ""); });
+        for (var j = 0; j < offers.length; j++) if (nums.indexOf(+offers[j].price) >= 0) {
+          oi = j; showVar(); var a = e.target.closest && e.target.closest("a,button");
+          if (!a || /^#/.test(a.getAttribute("href") || "#")) { e.preventDefault(); box.scrollIntoView({ behavior: "smooth", block: "start" }); }
+          return;
+        }
+        el = el.parentElement;
+      }
+    }, true);
     showVar(); window.kvTrack && kvTrack("view", { id: pid, name: p.name, value: unit() });
     if (F.sticky !== false && !preview && "IntersectionObserver" in window) {
       var bar = document.createElement("div"); bar.className = "kv-stick"; bar.innerHTML = '<button type="button" style="background:' + esc(F.accent || "#3E2A1E") + '">' + (F.stickyText ? esc(F.stickyText) : esc(T.sticky)) + " \u00b7 " + fmt(unit()) + '</button>';
