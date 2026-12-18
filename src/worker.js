@@ -16,7 +16,7 @@ const normPhone = s => { let x = String(s || "").replace(/[٠-٩]/g, d => d.char
 // Transporteur d'une commande : celui de la landing page, sinon celui du produit, sinon le transporteur par défaut.
 const carrierOf = (ld, p, cc) => (ld && ld.carrier) || (p && p.carrier) || ((cc || {}).default) || "";
 // Prix d'une landing page : prix propre, prix par option, offres par quantité, livraison gratuite.
-const landingPricing = l => l ? { price: +l.price || 0, compare: +l.compare || 0, vprices: l.vprices || {}, offers: (l.offers || []).filter(o => o && +o.qty > 0 && +o.price > 0).sort((a, b) => a.qty - b.qty), freeShip: !!l.freeShip, dealId: l.dealId || "" } : null;
+const landingPricing = l => l ? { price: +l.price || 0, compare: +l.compare || 0, vprices: l.vprices || {}, offers: (l.offers || []).filter(o => o && +o.qty > 0 && +o.price > 0).sort((a, b) => a.qty - b.qty), freeShip: !!l.freeShip, dealId: l.dealId || "", thanks: l.thanks && l.thanks.mode && l.thanks.mode !== "inline" ? { mode: l.thanks.mode, url: l.thanks.url || "" } : null } : null;
 const cookies = req => Object.fromEntries((req.headers.get("cookie") || "").split(/;\s*/).filter(Boolean).map(p => { const i = p.indexOf("="); return [p.slice(0, i), decodeURIComponent(p.slice(i + 1))]; }));
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 const sha = async s => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))));
@@ -99,8 +99,16 @@ async function pixelIds(env) {
   const p = (await getDoc(env, "config", "pixels")) || {};
   return { meta: p.metaPixel || "", tiktok: p.tiktokPixel || "", snap: p.snapPixel || "", gtag: p.gtag || "", gads: p.gads || "" };
 }
-async function pxHead(env) {
-  const ids = await pixelIds(env);
+// Pixels d'une landing page : les siens, plus les pixels généraux sauf si la page les désactive.
+const joinIds = (...a) => [...new Set(a.join(",").split(",").map(x => x.trim()).filter(Boolean))].join(",");
+async function pixelIdsFor(env, l) {
+  const g = await pixelIds(env), x = (l && l.px) || {};
+  if (!l || !l.px) return g;
+  const base = x.global === false ? { meta: "", tiktok: "", snap: "", gtag: "", gads: "" } : g;
+  return { meta: joinIds(base.meta, x.meta || ""), tiktok: joinIds(base.tiktok, x.tiktok || ""), snap: joinIds(base.snap, x.snap || ""), gtag: joinIds(base.gtag, x.gtag || ""), gads: x.gads || base.gads || "" };
+}
+async function pxHead(env, l) {
+  const ids = await pixelIdsFor(env, l);
   return `<script>window.KV_PX=${JSON.stringify(ids).replace(/</g, "\\u003c")}</script><script src="/px.js"></script>`;
 }
 function injectHead(html, snippet) {
@@ -108,10 +116,22 @@ function injectHead(html, snippet) {
   return snippet + html;
 }
 async function serverEvents(env, req, o) {
-  const px = (await getDoc(env, "config", "pixels")) || {};
+  const g = (await getDoc(env, "config", "pixels")) || {};
+  const l = String(o.source || "").startsWith("landing:") ? await getDoc(env, "landings", String(o.source).slice(8)) : null, x = (l && l.px) || {};
+  const list = [];
+  if (!(l && x.global === false)) list.push(g);
+  if (l && ((x.meta && x.metaToken) || (x.tiktok && x.tiktokToken))) list.push({ metaPixel: x.metaToken ? String(x.meta).split(",")[0].trim() : "", metaToken: x.metaToken, metaTest: x.metaTest, tiktokPixel: x.tiktokToken ? String(x.tiktok).split(",")[0].trim() : "", tiktokToken: x.tiktokToken });
+  const tasks = [];
+  for (const px of list) await pixelTasks(px, req, o, tasks);
+  if (!tasks.length) return;
+  const res = await Promise.allSettled(tasks);
+  const log = res.map(r => r.status === "fulfilled" ? r.value : ["?", 0, String(r.reason).slice(0, 200)]);
+  const cur = await getDoc(env, "orders", o.num);
+  if (cur) await putDoc(env, "orders", o.num, { ...cur, capi: log });
+}
+async function pixelTasks(px, req, o, tasks) {
   const ip = req.headers.get("CF-Connecting-IP") || "", ua = req.headers.get("User-Agent") || "", ck = cookies(req);
   const e164 = "213" + String(o.phone).slice(1);
-  const tasks = [];
   if (px.metaPixel && px.metaToken) {
     const fbc = ck._fbc || (o.fbclid ? `fb.1.${o.created}.${o.fbclid}` : undefined);
     const ud = { ph: [await sha(e164)], fn: [await sha(String(o.name).trim().split(/\s+/)[0].toLowerCase())], ct: [await sha(String(o.commune).toLowerCase().replace(/[^a-z]/g, ""))], country: [await sha("dz")], client_ip_address: ip, client_user_agent: ua, external_id: [await sha(o.phone)] };
@@ -127,11 +147,6 @@ async function serverEvents(env, req, o) {
     if (px.tiktokTest) body.test_event_code = px.tiktokTest;
     tasks.push(fetch("https://business-api.tiktok.com/open_api/v1.3/event/track/", { method: "POST", headers: { "Access-Token": px.tiktokToken, "content-type": "application/json" }, body: JSON.stringify(body) }).then(async r => { const d = await safeJson(r); return ["tiktok", r.status, d.code === 0 ? "" : JSON.stringify(d).slice(0, 300)]; }));
   }
-  if (!tasks.length) return;
-  const res = await Promise.allSettled(tasks);
-  const log = res.map(x => x.status === "fulfilled" ? x.value : ["?", 0, String(x.reason).slice(0, 200)]);
-  const cur = await getDoc(env, "orders", o.num);
-  if (cur) await putDoc(env, "orders", o.num, { ...cur, capi: log });
 }
 
 /* ---------------- Transporteurs ---------------- */
@@ -355,6 +370,66 @@ function ownForm(html) {
   while ((m = re.exec(html))) if (/^<form/i.test(m[0]) && html.toLowerCase().indexOf("</form>", m.index) > 0) return m.index;
   return -1;
 }
+
+/* ---------- Barre d'annonce, boutons de contact et page de remerciement des landing pages ---------- */
+const ICON = {
+  wa: '<svg viewBox="0 0 24 24" width="26" height="26" fill="#fff" aria-hidden="true"><path d="M12 2.2A9.7 9.7 0 0 0 3.6 16.8L2.3 21.7l5-1.3A9.7 9.7 0 1 0 12 2.2Zm0 17.7a8 8 0 0 1-4.1-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8 8 0 1 1 12 19.9Zm4.4-6c-.2-.1-1.4-.7-1.7-.8-.2-.1-.4-.1-.5.1l-.8.9c-.1.2-.3.2-.5.1a6.6 6.6 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.5-.4h-.5a.9.9 0 0 0-.6.3 2.7 2.7 0 0 0-.8 2c0 1.2.8 2.3 1 2.5.1.2 1.7 2.6 4.1 3.6 1.5.7 2.1.7 2.9.6.5-.1 1.4-.6 1.6-1.1.2-.6.2-1 .1-1.1l-.4-.2Z"/></svg>',
+  fb: '<svg viewBox="0 0 24 24" width="24" height="24" fill="#fff" aria-hidden="true"><path d="M13.5 21v-7.6h2.6l.4-3h-3V8.5c0-.9.2-1.5 1.5-1.5h1.6V4.3c-.3 0-1.2-.1-2.3-.1-2.3 0-3.9 1.4-3.9 4v2.2H7.8v3h2.6V21h3.1Z"/></svg>',
+  ig: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r="1" fill="#fff" stroke="none"/></svg>',
+  tt: '<svg viewBox="0 0 24 24" width="24" height="24" fill="#fff" aria-hidden="true"><path d="M16.6 3h-3.1v12.2a2.7 2.7 0 1 1-2.7-2.7c.3 0 .5 0 .8.1V9.4a5.9 5.9 0 1 0 5 5.8V9.1a7.6 7.6 0 0 0 4.4 1.4V7.4a4.4 4.4 0 0 1-4.4-4.4Z"/></svg>'
+};
+const CBG = { wa: "#25D366", fb: "#1877F2", ig: "#C13584", tt: "#111111" };
+const waLink = (num, msg) => { const n = String(num || "").replace(/\D/g, "").replace(/^0/, "213"); return n ? "https://wa.me/" + n + (msg ? "?text=" + encodeURIComponent(msg) : "") : ""; };
+const extUrl = (v, base) => { v = String(v || "").trim(); if (!v) return ""; if (/^https?:\/\//i.test(v)) return v; return base + v.replace(/^@/, ""); };
+function lpBar(l) {
+  const b = l.bar || {}; if (!b.on) return "";
+  const lines = String(b.text || "").split("\n").map(x => x.trim()).filter(Boolean); if (!lines.length) return "";
+  const bg = esc(b.bg || "#3E2A1E"), fg = esc(b.color || "#ffffff");
+  const inner = lines.map((t, i) => `<span class="kvb-l"${i ? " hidden" : ""}>${esc(t)}</span>`).join("");
+  const tag = b.link ? `a href="${esc(b.link)}"` : "div";
+  return `<style>.kvb{display:block;background:${bg};color:${fg};text-align:center;font:600 14.5px/1.4 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;padding:9px 14px;text-decoration:none;z-index:9998;${b.sticky !== false ? "position:sticky;top:0;" : ""}}</style><${tag} class="kvb" dir="auto" role="status">${inner}</${b.link ? "a" : "div"}>` +
+    (lines.length > 1 ? `<script>(function(){var l=document.querySelectorAll(".kvb-l"),i=0;setInterval(function(){l[i].hidden=true;i=(i+1)%l.length;l[i].hidden=false},4000)})();</script>` : "");
+}
+function lpContact(l, site, thanks) {
+  const c = l.contact || {}; if (!c.on && !thanks) return "";
+  const msg = c.waMsg || (site.waMsg || ""), links = [];
+  const wa = waLink(c.wa || site.whatsapp, msg); if (wa && c.showWa !== false) links.push(["wa", wa, "WhatsApp"]);
+  const fb = extUrl(c.fb || site.facebook, "https://www.facebook.com/"); if (fb && c.showFb !== false) links.push(["fb", fb, "Facebook"]);
+  const ig = extUrl(c.ig || site.instagram, "https://www.instagram.com/"); if (ig && c.showIg !== false) links.push(["ig", ig, "Instagram"]);
+  const tt = extUrl(c.tt || site.tiktok, "https://www.tiktok.com/@"); if (tt && c.showTt !== false) links.push(["tt", tt, "TikTok"]);
+  if (!links.length) return "";
+  if (thanks) return links;
+  const side = c.side === "right" ? "right" : "left";
+  return `<style>.kvc{position:fixed;${side}:14px;bottom:96px;z-index:9997;display:flex;flex-direction:column;gap:10px}.kvc a{width:50px;height:50px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(0,0,0,.22)}.kvc a:focus-visible{outline:3px solid #000;outline-offset:2px}</style><div class="kvc">` +
+    links.map(([k, u, n]) => `<a href="${esc(u)}" target="_blank" rel="noopener" style="background:${CBG[k]}" aria-label="${n}" title="${n}">${ICON[k]}</a>`).join("") + `</div>`;
+}
+const injectBody = (html, top, bottom) => {
+  if (top) html = /<body[^>]*>/i.test(html) ? html.replace(/<body[^>]*>/i, m => m + top) : top + html;
+  if (bottom) html = /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, bottom + "</body>") : html + bottom;
+  return html;
+};
+const TQ = {
+  ar: { title: "شكراً، تم تسجيل طلبك", text: "سنتصل بك قريباً لتأكيد الطلب قبل الإرسال. أبقِ هاتفك قريباً منك.", num: "رقم الطلب", prod: "المنتج", total: "المبلغ عند الاستلام", wa: "تواصل معنا على واتساب", follow: "تابعنا", back: "العودة إلى الصفحة", waMsg: "السلام عليكم، طلبت للتو. رقم الطلب: ", cur: "دج" },
+  fr: { title: "Merci, votre commande est enregistrée", text: "Nous vous appelons bientôt pour la confirmer avant l'expédition. Gardez votre téléphone à portée de main.", num: "Numéro de commande", prod: "Produit", total: "À payer à la livraison", wa: "Nous écrire sur WhatsApp", follow: "Suivez-nous", back: "Retour à la page", waMsg: "Bonjour, je viens de passer la commande ", cur: "DA" }
+};
+async function thanksPage(env, slug, num) {
+  const l = await getDoc(env, "landings", slug); if (!l) return null;
+  const [site, form] = await Promise.all([getDoc(env, "config", "site"), getDoc(env, "config", "form")]);
+  const o = num ? await getDoc(env, "orders", num) : null, ok = o && o.source === "landing:" + slug;
+  const lang = (l.lang || (form || {}).lang || "ar") === "fr" ? "fr" : "ar", T = TQ[lang], th = l.thanks || {}, acc = esc(l.accent || (form || {}).accent || "#3E2A1E");
+  const fmtN = n => Math.round(+n || 0).toLocaleString("fr-FR").replace(/\u202f|\u00a0/g, " ") + " " + T.cur;
+  const soc = lpContact(l, site || {}, true) || [];
+  const wa = soc.find(x => x[0] === "wa"), waU = wa ? waLink((l.contact || {}).wa || (site || {}).whatsapp, T.waMsg + (ok ? o.num : "")) : "";
+  const body = `<main class="t"><div class="ck">✓</div><h1>${esc(th.title || T.title)}</h1><p>${esc(th.text || T.text).replace(/\n/g, "<br>")}</p>` +
+    (ok ? `<div class="sum"><div><span>${T.num}</span><b dir="ltr">${esc(o.num)}</b></div><div><span>${T.prod}</span><b>${esc(o.product)}${o.qty > 1 ? " ×" + o.qty : ""}</b></div><div><span>${T.total}</span><b>${fmtN(o.total)}</b></div></div>` : "") +
+    (waU && th.wa !== false ? `<a class="btn" href="${esc(waU)}" target="_blank" rel="noopener">${ICON.wa}<span>${esc(th.waText || T.wa)}</span></a>` : "") +
+    (soc.filter(x => x[0] !== "wa").length ? `<p class="fl">${T.follow}</p><div class="soc">${soc.filter(x => x[0] !== "wa").map(([k, u, n]) => `<a href="${esc(u)}" target="_blank" rel="noopener" style="background:${CBG[k]}" aria-label="${n}">${ICON[k]}</a>`).join("")}</div>` : "") +
+    `<p><a class="bk" href="/p/${esc(slug)}">${T.back}</a></p></main>`;
+  const track = ok ? `<script>(function(){try{if(sessionStorage.getItem("kv_buy_${esc(o.num)}"))return;sessionStorage.setItem("kv_buy_${esc(o.num)}","1")}catch(e){}window.kvTrack&&kvTrack("buy",${JSON.stringify({ id: o.pid, name: o.product, value: o.total }).replace(/</g, "\\u003c")},${JSON.stringify(o.num)})})();</script>` : "";
+  const html = `<!DOCTYPE html><html lang="${lang}" dir="${lang === "ar" ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(th.title || T.title)}</title>` +
+    `<style>body{margin:0;background:#F2F1ED;color:#1d2a24;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}.t{max-width:520px;margin:28px auto;padding:28px 22px;background:#fff;border-radius:20px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.06)}.ck{width:72px;height:72px;margin:0 auto 10px;border-radius:50%;background:${acc};color:#fff;font-size:40px;line-height:72px}h1{font-size:24px;margin:6px 0 8px}.sum{border:1px solid #DAD4C9;border-radius:14px;padding:6px 14px;margin:18px 0;text-align:start}.sum div{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #eee}.sum div:last-child{border:0}.sum span{opacity:.7}.btn{display:flex;align-items:center;justify-content:center;gap:10px;background:#25D366;color:#fff;text-decoration:none;font-weight:800;border-radius:999px;padding:14px;margin:12px 0}.fl{margin:18px 0 8px;opacity:.7}.soc{display:flex;justify-content:center;gap:12px}.soc a{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center}.bk{color:${acc}}</style></head><body>${body}${track}</body></html>`;
+  return new Response(injectHead(injectBody(html, lpBar(l), ""), await pxHead(env, l)), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+}
 async function landing(env, slug) {
   const l = await getLanding(env, slug);
   if (!l || l.active === false) return null;
@@ -369,7 +444,9 @@ async function landing(env, slug) {
     const block = `<section id="commander" style="max-width:560px;margin:32px auto;padding:0 16px">${form}</section>`;
     html = /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, block + "</body>") : html + block;
   }
-  html = injectHead(html, await pxHead(env));
+  const site = (await getDoc(env, "config", "site")) || {};
+  html = injectBody(html, lpBar(l), lpContact(l, site, false));
+  html = injectHead(html, await pxHead(env, l));
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
@@ -406,6 +483,11 @@ async function route(req, env, ctx) {
         let r = await env.ASSETS.fetch(new Request(new URL("/", url)));
         if (r.status >= 300 && r.status < 400 && r.headers.get("location")) r = await env.ASSETS.fetch(new Request(new URL(r.headers.get("location"), url)));
         return new Response(injectHead(await r.text(), await pxHead(env)), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      }
+      if (path.startsWith("/merci/") && m === "GET") {
+        await init(env);
+        const r = await thanksPage(env, decodeURIComponent(path.slice(7)).replace(/\/$/, ""), url.searchParams.get("n") || "");
+        if (r) return r;
       }
       if (path.startsWith("/p/") && m === "GET") {
         await init(env);

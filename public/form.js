@@ -138,7 +138,10 @@
         .then(function (r) { return r.json().then(function (d) { return [r.ok, d]; }); })
         .then(function (x) {
           if (!x[0]) { b.disabled = false; b.textContent = label0; return err(x[1].error || T.eNet); }
+          var TH = LP.thanks;
+          if (TH && TH.mode === "page" && slug) { location.href = API + "/merci/" + encodeURIComponent(slug) + "?n=" + encodeURIComponent(x[1].num); return; }
           if (!x[1].duplicate && window.kvTrack) kvTrack("buy", { id: pid, name: p.name, value: x[1].total }, x[1].num);
+          if (TH && TH.mode === "url" && TH.url) { setTimeout(function () { location.href = TH.url + (TH.url.indexOf("?") < 0 ? "?" : "&") + "commande=" + encodeURIComponent(x[1].num); }, 900); }
           var wa = D.site.whatsapp ? "https://wa.me/" + encodeURIComponent(D.site.whatsapp) + "?text=" + encodeURIComponent((rtl ? "\u0627\u0644\u0633\u0644\u0627\u0645 \u0639\u0644\u064a\u0643\u0645\u060c \u0637\u0644\u0628\u062a \u0644\u0644\u062a\u0648 " : "Bonjour, je viens de passer la commande ") + x[1].num + " (" + p.name + ").") : "";
           var stk = document.querySelector(".kv-stick"); if (stk) stk.remove();
           box.innerHTML = '<div class="kv-done"><div style="font-size:48px;color:var(--kv-accent)">\u2713</div><h3>' + esc(T.doneT) + '</h3><p>' + esc(T.num) + ' : <b dir="ltr">' + esc(x[1].num) + '</b></p><p>' + (F.thanks ? esc(F.thanks) : esc(T.thanks)) + '<br>' + esc(T.toPay) + ' : <b>' + fmt(x[1].total) + '</b></p>' + (wa ? '<p><a href="' + esc(wa) + '" target="_blank" rel="noopener">' + esc(T.wa) + '</a></p>' : "") + '</div>';

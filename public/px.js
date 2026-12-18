@@ -15,12 +15,12 @@
   if (P.tiktok) {
     !function (w, d, t) {
       w.TiktokAnalyticsObject = t; var ttq = w[t] = w[t] || []; ttq.methods = ["page", "track", "identify", "instances", "debug", "on", "off", "once", "ready", "alias", "group", "enableCookie", "disableCookie", "holdConsent", "revokeConsent", "grantConsent"]; ttq.setAndDefer = function (t, e) { t[e] = function () { t.push([e].concat(Array.prototype.slice.call(arguments, 0))) } }; for (var i = 0; i < ttq.methods.length; i++)ttq.setAndDefer(ttq, ttq.methods[i]); ttq.instance = function (t) { for (var e = ttq._i[t] || [], n = 0; n < ttq.methods.length; n++)ttq.setAndDefer(e, ttq.methods[n]); return e }; ttq.load = function (e, n) { var r = "https://analytics.tiktok.com/i18n/pixel/events.js"; ttq._i = ttq._i || {}, ttq._i[e] = [], ttq._i[e]._u = r, ttq._t = ttq._t || {}, ttq._t[e] = +new Date, ttq._o = ttq._o || {}, ttq._o[e] = n || {}; var s = document.createElement("script"); s.type = "text/javascript", s.async = !0, s.src = r + "?sdkid=" + e + "&lib=" + t; var a = document.getElementsByTagName("script")[0]; a.parentNode.insertBefore(s, a) };
-      ttq.load(P.tiktok); ttq.page();
+      P.tiktok.split(",").forEach(function (id) { if (id.trim()) ttq.load(id.trim()); }); ttq.page();
     }(window, document, 'ttq');
   }
   if (P.snap) {
     (function (e, t, n) { if (e.snaptr) return; var a = e.snaptr = function () { a.handleRequest ? a.handleRequest.apply(a, arguments) : a.queue.push(arguments) }; a.queue = []; var s = 'script'; var r = t.createElement(s); r.async = !0; r.src = n; var u = t.getElementsByTagName(s)[0]; u.parentNode.insertBefore(r, u) })(window, document, 'https://sc-static.net/scevent.min.js');
-    snaptr('init', P.snap, {}); snaptr('track', 'PAGE_VIEW');
+    P.snap.split(",").forEach(function (id) { if (id.trim()) snaptr('init', id.trim(), {}); }); snaptr('track', 'PAGE_VIEW');
   }
   if (P.gtag) {
     var ids = P.gtag.split(",").map(function (x) { return x.trim(); }).filter(Boolean);
