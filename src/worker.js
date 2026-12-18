@@ -16,7 +16,7 @@ const normPhone = s => { let x = String(s || "").replace(/[٠-٩]/g, d => d.char
 // Transporteur d'une commande : celui de la landing page, sinon celui du produit, sinon le transporteur par défaut.
 const carrierOf = (ld, p, cc) => (ld && ld.carrier) || (p && p.carrier) || ((cc || {}).default) || "";
 // Prix d'une landing page : prix propre, prix par option, offres par quantité, livraison gratuite.
-const landingPricing = l => l ? { price: +l.price || 0, compare: +l.compare || 0, vprices: l.vprices || {}, offers: (l.offers || []).filter(o => o && +o.qty > 0 && +o.price > 0).sort((a, b) => a.qty - b.qty), freeShip: !!l.freeShip } : null;
+const landingPricing = l => l ? { price: +l.price || 0, compare: +l.compare || 0, vprices: l.vprices || {}, offers: (l.offers || []).filter(o => o && +o.qty > 0 && +o.price > 0).sort((a, b) => a.qty - b.qty), freeShip: !!l.freeShip, dealId: l.dealId || "" } : null;
 const cookies = req => Object.fromEntries((req.headers.get("cookie") || "").split(/;\s*/).filter(Boolean).map(p => { const i = p.indexOf("="); return [p.slice(0, i), decodeURIComponent(p.slice(i + 1))]; }));
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 const sha = async s => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))));
@@ -60,7 +60,7 @@ const rateOf = (rates, c) => ({ ...defRate(c), ...((rates || {})[c] || {}) });
 // Suppléments de livraison (poids / volume) : ajoutés au tarif du transporteur.
 // Une règle s'applique si sa liste de pages est vide ou contient la page de la commande, et pareil pour les produits.
 // Offres de livraison (gratuite, prix fixe, remise) : la même fonction tourne dans le formulaire et ici.
-function dealShip(deals, c) { var ok = function (d) { if (!d || d.active === false) return false; if ((d.pages || []).length && d.pages.indexOf(c.src) < 0) return false; if ((d.products || []).length && d.products.indexOf(c.pid) < 0) return false; if ((d.carriers || []).length && d.carriers.indexOf(c.carrier) < 0) return false; if ((d.wilayas || []).length && d.wilayas.map(Number).indexOf(+c.w) < 0) return false; if (d.ship && d.ship !== "both" && d.ship !== c.sh) return false; if (+d.minTotal && c.sub < +d.minTotal) return false; if (+d.minQty && c.q < +d.minQty) return false; return true; }; var list = (deals || []).filter(ok), base = c.base, label = "", flat = null; list.forEach(function (d) { if (d.type !== "flat") return; var v = c.sh === "home" ? d.home : d.desk; if (v === "" || v == null || isNaN(+v)) return; var nb = +v + (+c.xtra || 0); if (flat === null || nb < flat) { flat = nb; label = d.label || ""; } }); if (flat !== null) base = flat; var best = { ship: base, label: label }; list.forEach(function (d) { if (d.type === "flat") return; var v = +d.value || 0, s = d.type === "free" ? 0 : d.type === "fixed" ? Math.min(base, v) : d.type === "pct" ? Math.round(base * (1 - Math.min(100, v) / 100)) : Math.max(0, base - v); if (s < best.ship) best = { ship: s, label: d.label || d.name || "" }; }); return best; }
+function dealShip(deals, c) { var ok = function (d) { if (!d || d.active === false) return false; if (d.scope === "chosen") { if (!d.id || d.id !== c.dealId) return false; } else if ((d.pages || []).length && d.pages.indexOf(c.src) < 0) return false; if ((d.products || []).length && d.products.indexOf(c.pid) < 0) return false; if ((d.carriers || []).length && d.carriers.indexOf(c.carrier) < 0) return false; if ((d.wilayas || []).length && d.wilayas.map(Number).indexOf(+c.w) < 0) return false; if (d.ship && d.ship !== "both" && d.ship !== c.sh) return false; if (+d.minTotal && c.sub < +d.minTotal) return false; if (+d.minQty && c.q < +d.minQty) return false; return true; }; var list = (deals || []).filter(ok), base = c.base, label = "", flat = null; list.forEach(function (d) { if (d.type !== "flat") return; var v = c.sh === "home" ? d.home : d.desk; if (v === "" || v == null || isNaN(+v)) return; var nb = +v + (+c.xtra || 0); if (flat === null || nb < flat) { flat = nb; label = d.label || ""; } }); if (flat !== null) base = flat; var best = { ship: base, label: label }; list.forEach(function (d) { if (d.type === "flat") return; var v = +d.value || 0, s = d.type === "free" ? 0 : d.type === "fixed" ? Math.min(base, v) : d.type === "pct" ? Math.round(base * (1 - Math.min(100, v) / 100)) : Math.max(0, base - v); if (s < best.ship) best = { ship: s, label: d.label || d.name || "" }; }); return best; }
 const extrasFor = (list, src, pid, sh, q, carrier) => (list || []).filter(e => e && e.active !== false && (!(e.pages || []).length || e.pages.includes(src)) && (!(e.products || []).length || e.products.includes(pid)) && (!(e.carriers || []).length || e.carriers.includes(carrier)))
   .reduce((a, e) => a + (+(sh === "desk" ? e.desk : e.home) || 0) * (e.perUnit ? q : 1), 0);
 
@@ -331,7 +331,7 @@ async function createOrder(req, env, ctx) {
   const shipExtra = extrasFor(shipDoc.extras, src, p.id || b.pid, shipType, qty, cpref);
   const freeShip = !!(LP && (LP.freeShip || (offer && offer.free)));
   const base0 = (shipType === "home" ? +rt.home : +rt.desk) + shipExtra;
-  const deal = freeShip ? { ship: 0, label: "" } : dealShip(shipDoc.deals, { src, carrier: cpref, pid: p.id || String(b.pid), sh: shipType, q: qty, sub: sub - disc, w, base: base0, xtra: shipExtra });
+  const deal = freeShip ? { ship: 0, label: "" } : dealShip(shipDoc.deals, { src, dealId: LP ? LP.dealId : "", carrier: cpref, pid: p.id || String(b.pid), sh: shipType, q: qty, sub: sub - disc, w, base: base0, xtra: shipExtra });
   const ship = freeShip ? 0 : deal.ship;
   // Commande en double (même téléphone, même produit, moins de 15 min) : on renvoie la première.
   const admin = await isAdmin(req, env);
@@ -512,6 +512,8 @@ async function route(req, env, ctx) {
           if (m === "GET") { const d = isL ? await getLanding(env, parts[2]) : await getDoc(env, parts[1], parts[2]); return d ? json({ ...d, id: parts[2] }) : bad("Introuvable", 404); }
           if (m === "PUT") {
             const d = await req.json(); delete d.id;
+            // Tarifs : une ancienne version du tableau de bord restée ouverte ne doit pas effacer les offres ou suppléments qu'elle ne connaît pas.
+            if (parts[1] === "config" && parts[2] === "shipping") { const cur = (await getDoc(env, "config", "shipping")) || {}; for (const k of ["rates", "extras", "deals"]) if (!(k in d) && k in cur) d[k] = cur[k]; }
             if (isL) {
               const hb = new TextEncoder().encode(String(d.html || "")).length;
               if (hb > 5 * 1024 * 1024) return bad("Page trop lourde (" + (hb / 1048576).toFixed(1).replace(".", ",") + " Mo, maximum 5 Mo). Allégez les images de la page.", 413);
