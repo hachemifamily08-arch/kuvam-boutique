@@ -608,7 +608,7 @@ function aHome(){const now=Date.now(),span=S.period==="all"?0:S.period==="0"?864
   const per=days.map(d=>{const l=all.filter(o=>dayKey(o.created)===dayKey(d));return [l.length,l.filter(o=>shipOf(o)==="delivered").length]}),mx=Math.max(1,...per.map(x=>x[0]));
   const fun=[["Commandes reçues",a.n],["Confirmées",a.conf],["Envoyées au transporteur",a.sent],["Livrées",a.del]];
   const pages=[...new Set(os.map(o=>o.source||"site"))].map(s=>[s,metrics(os.filter(o=>(o.source||"site")===s))]).sort((x,y)=>y[1].n-x[1].n);
-  return `<div class="row"><div><h1>Bonjour</h1><p class="muted">${a.n?`${a.n} commande(s) sur la période choisie.`:"Aucune commande sur cette période."}</p></div>
+  return `<div id="pushnag"></div><div class="row"><div><h1>Bonjour</h1><p class="muted">${a.n?`${a.n} commande(s) sur la période choisie.`:"Aucune commande sur cette période."}</p></div>
   <div class="seg" role="group" aria-label="Période">${[["0","Aujourd'hui"],["7","7 jours"],["30","30 jours"],["all","Tout"]].map(([k,t])=>`<button data-per="${k}" class="${S.period===k?"on":""}">${t}</button>`).join("")}</div></div>
   ${todo.length?`<div class="panel todo"><h3>À faire maintenant</h3>${todo.map(([n,l,g])=>`<button data-goto="${g}"><b>${n}</b><span>${l}</span><i>Voir</i></button>`).join("")}</div>`:`<div class="panel todo done"><h3>Tout est à jour</h3><p class="muted">Aucune commande en attente de confirmation ou d'envoi.${inship?` ${inship} colis en cours de livraison.`:""}</p></div>`}
   <div class="kpis">${K.map(([l,v,d])=>`<div class="kpi"><span>${l}</span><b>${v}</b>${d}</div>`).join("")}</div>
@@ -1025,7 +1025,27 @@ function aReviews(){const row=(r,pub)=>`<tr><td>${esc(pname(r.pid))}</td><td>${e
   const t=(a,pub)=>`<table class="stack"><thead><tr><th>Produit</th><th>Client</th><th>Note</th><th>Avis</th><th>Date</th><th></th></tr></thead><tbody>${a.map(r=>row(r,pub)).join("")||`<tr><td colspan="6">Aucun avis.</td></tr>`}</tbody></table>`;
   return `<h1>Avis clients</h1><div class="panel" style="margin-top:14px"><h3>En attente de validation (${S.reviews.length})</h3>${t(S.reviews,false)}</div><div class="panel"><h3>Publiés sur la boutique (${S.pub.length})</h3>${t(S.pub,true)}</div>`}
 
-function aSettings(){const c=cfg();return `<h1>Réglages</h1><div class="panel" style="margin-top:14px"><div class="form-grid">
+
+/* ---------- Notifications de nouvelle commande sur cet appareil ---------- */
+const pushOK=()=>"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
+const isIOS=()=>/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+const devName=()=>{const u=navigator.userAgent,os=/Android/i.test(u)?"Android":isIOS()?"iPhone/iPad":/Windows/i.test(u)?"Windows":/Mac/i.test(u)?"Mac":"Appareil",br=/SamsungBrowser/i.test(u)?"Samsung Internet":/Edg\//i.test(u)?"Edge":/Chrome\//i.test(u)?"Chrome":/Firefox/i.test(u)?"Firefox":/Safari/i.test(u)?"Safari":"";return os+(br?" · "+br:"")+(isApp()?" (application)":"")};
+const unb64=s=>{s=s.replace(/-/g,"+").replace(/_/g,"/");s+="=".repeat((4-s.length%4)%4);const b=atob(s);return Uint8Array.from(b,c=>c.charCodeAt(0))};
+async function pushState(){if(!pushOK())return isIOS()&&!isApp()?"ios":"nosupport";if(Notification.permission==="denied")return "denied";try{const r=await navigator.serviceWorker.ready,s=await r.pushManager.getSubscription();return s?"on":"off"}catch(_){return "off"}}
+async function pushOn(){const k=await API.get("/api/admin/push/key");const perm=await Notification.requestPermission();if(perm!=="granted")throw new Error("Autorisation refusée : les notifications sont bloquées pour ce site dans les réglages du téléphone.");
+  const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:unb64(k.key)});
+  await API.send("POST","/api/admin/push/subscribe",{...sub.toJSON(),name:devName()})}
+async function pushOff(){const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub){await API.send("POST","/api/admin/push/remove",{endpoint:sub.endpoint});await sub.unsubscribe()}}
+const PUSHMSG={on:"Activées sur cet appareil : vous êtes prévenu à chaque nouvelle commande.",off:"Pas encore activées sur cet appareil.",denied:"Bloquées sur cet appareil. Autorisez les notifications pour kuvam-decoration.com dans les réglages du navigateur ou du téléphone, puis revenez ici.",ios:"Sur iPhone, installez d'abord l'application (Partager › Sur l'écran d'accueil), ouvrez-la, puis activez ici.",nosupport:"Ce navigateur ne gère pas les notifications. Utilisez Chrome sur Android ou ordinateur."};
+function pushPanel(){return `<div class="panel" id="pushp"><div class="row"><div><h3 style="margin:0">Notifications de nouvelle commande</h3><p class="muted" id="pushs" style="margin:4px 0 0">Vérification…</p></div><div class="row" id="pushb"></div></div><div id="pushd" style="margin-top:10px"></div><span class="msg" id="pushm"></span></div>`}
+async function bindPush(){const st=await pushState(),b=$("pushb");if(!b)return;$("pushs").textContent=PUSHMSG[st];
+  b.innerHTML=st==="on"?`<button class="ghost sm" id="push_t">Envoyer un test</button><button class="ghost sm" id="push_off">Désactiver ici</button>`:st==="off"?`<button class="sm" id="push_on">Activer sur cet appareil</button>`:"";
+  if($("push_on"))$("push_on").onclick=async()=>{$("push_on").disabled=true;try{await pushOn();flash($("pushm"),"Activé");await API.send("POST","/api/admin/push/test");bindPush()}catch(e){flash($("pushm"),e.message);$("push_on").disabled=false}};
+  if($("push_off"))$("push_off").onclick=async()=>{try{await pushOff();flash($("pushm"),"Désactivé sur cet appareil");bindPush()}catch(e){flash($("pushm"),e.message)}};
+  if($("push_t"))$("push_t").onclick=async()=>{try{const r=await API.send("POST","/api/admin/push/test");flash($("pushm"),"Test envoyé à "+r.sent.length+" appareil(s)")}catch(e){flash($("pushm"),e.message)}};
+  try{const k=await API.get("/api/admin/push/key");$("pushd").innerHTML=k.devices.length?`<small class="muted">Appareils qui reçoivent les notifications :</small>${k.devices.map(d=>`<div class="row" style="justify-content:space-between;margin:4px 0"><span>${esc(d.name)} <small class="muted">depuis le ${new Date(d.created).toLocaleDateString("fr-FR")}</small></span><button class="ghost sm" data-pdel="${esc(d.id)}">Retirer</button></div>`).join("")}`:"";
+    $$("[data-pdel]").forEach(x=>x.onclick=async()=>{await API.send("POST","/api/admin/push/remove",{id:x.dataset.pdel});bindPush()})}catch(_){}}
+function aSettings(){const c=cfg();return `<h1>Réglages</h1><div style="margin-top:14px">${pushPanel()}</div><div class="panel" style="margin-top:14px"><div class="form-grid">
   ${CF.map(([k,l,t])=>`<div class="${t?"full":""}"><label for="c_${k}">${l}</label>${t?`<textarea id="c_${k}" rows="${k==="heroText"?2:5}">${esc(c[k])}</textarea>`:`<input id="c_${k}" value="${esc(c[k])}">`}</div>`).join("")}</div>
   <p class="muted" style="margin-top:12px">Les textes des questions, de la livraison et des conditions sont des exemples : adaptez-les à votre façon de travailler.</p>
   <div class="actions"><button id="c_save">Enregistrer</button><span class="msg" id="cm2"></span></div></div>`}
@@ -1086,6 +1106,8 @@ $("b_apply").onclick=()=>{const h=$("b_home").value,d=$("b_desk").value;$$("[dat
   if(T==="avis"){$$("[data-pub]").forEach(b=>b.onclick=async()=>{const r=S.reviews.find(x=>x.id===b.dataset.pub);if(!r)return;const n={...r};delete n.id;await put("reviewsPublic",r.id,n);await S.db.doc("reviews/"+r.id).delete()});
     $$("[data-drv]").forEach(b=>twice(b,async()=>{await S.db.doc("reviews/"+b.dataset.drv).delete()}));
     $$("[data-unpub]").forEach(b=>twice(b,async()=>{await S.db.doc("reviewsPublic/"+b.dataset.unpub).delete()}))}
+  if(T==="reglages")bindPush();
+  if((T==="accueil"||!T)&&$("pushnag"))pushState().then(st=>{if(st==="off"&&!S.pushNag&&$("pushnag")){$("pushnag").innerHTML=`<div class="instbar" style="margin:0 0 14px"><img src="/icon-192.png" alt="" width="40" height="40"><div><b>Être prévenu à chaque commande</b><span>Recevez une notification sur ce téléphone dès qu'une commande arrive.</span></div><button id="pn_on" class="sm">Activer</button><button id="pn_x" class="ghost sm" aria-label="Masquer">×</button></div>`;$("pn_on").onclick=async()=>{try{await pushOn();await API.send("POST","/api/admin/push/test");$("pushnag").innerHTML=""}catch(e){alertBox(e.message)}};$("pn_x").onclick=()=>{S.pushNag=1;$("pushnag").innerHTML=""}}});
   if(T==="reglages")$("c_save").onclick=async()=>{const v={};CF.forEach(([k])=>v[k]=$("c_"+k).value.trim());try{await put("config","site",{...cfg(),...v});S.hold=false;await loadAdmin();go();flash($("cm2"),"Enregistré")}catch(e){flash($("cm2"),e.message)}}}
 
 /* ================= Navigation ================= */

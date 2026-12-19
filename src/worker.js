@@ -125,6 +125,57 @@ async function metaUser(o) {
   if (o.wilaya) u.st = [await sha(norm(o.wilaya))];
   return u;
 }
+
+/* ---------- Notifications sur le téléphone (Web Push, sans service payant) ----------
+   Clés VAPID créées une fois et gardées côté serveur (collection "secret", jamais envoyée au navigateur sauf la clé publique).
+   Chaque appareil abonné est rangé dans "pushsubs". Les messages sont chiffrés (RFC 8291) avant l'envoi. */
+const b64u = u8 => btoa(String.fromCharCode(...new Uint8Array(u8))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = s => { s = String(s).replace(/-/g, "+").replace(/_/g, "/"); s += "=".repeat((4 - s.length % 4) % 4); const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+const cat = (...a) => { const n = a.reduce((x, y) => x + y.length, 0), o = new Uint8Array(n); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+const te = s => new TextEncoder().encode(s);
+async function vapid(env) {
+  let v = await getDoc(env, "secret", "vapid");
+  if (!v) {
+    const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    v = { priv: await crypto.subtle.exportKey("jwk", kp.privateKey), pub: b64u(await crypto.subtle.exportKey("raw", kp.publicKey)) };
+    await putDoc(env, "secret", "vapid", v);
+  }
+  return v;
+}
+async function hkdf(salt, ikm, info, len) {
+  const k = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, k, len * 8));
+}
+async function encryptPush(sub, payload) {
+  const ua = unb64u(sub.keys.p256dh), auth = unb64u(sub.keys.auth);
+  const eph = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey("raw", eph.publicKey));
+  const uaKey = await crypto.subtle.importKey("raw", ua, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, eph.privateKey, 256));
+  const ikm = await hkdf(auth, shared, cat(te("WebPush: info\0"), ua, asPub), 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, ikm, te("Content-Encoding: aes128gcm\0"), 16), nonce = await hkdf(salt, ikm, te("Content-Encoding: nonce\0"), 12);
+  const key = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, key, cat(te(payload), new Uint8Array([2]))));
+  return cat(salt, new Uint8Array([0, 0, 16, 0]), new Uint8Array([65]), asPub, ct);
+}
+async function sendPush(env, sub, data) {
+  const v = await vapid(env), aud = new URL(sub.endpoint).origin;
+  const head = b64u(te(JSON.stringify({ typ: "JWT", alg: "ES256" }))), claims = b64u(te(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: "mailto:contact@kuvam-decoration.com" })));
+  const pk = await crypto.subtle.importKey("jwk", v.priv, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sig = b64u(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pk, te(head + "." + claims)));
+  const body = await encryptPush(sub, JSON.stringify(data));
+  return fetch(sub.endpoint, { method: "POST", headers: { Authorization: `vapid t=${head}.${claims}.${sig}, k=${v.pub}`, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "high" }, body });
+}
+async function pushAll(env, data) {
+  const subs = await listCol(env, "pushsubs"), out = [];
+  await Promise.all(subs.map(async s => {
+    try { const r = await sendPush(env, s, data); out.push(r.status); if (r.status === 404 || r.status === 410) await delDoc(env, "pushsubs", s.id); }
+    catch (e) { out.push(String(e && e.message || e).slice(0, 80)); }
+  }));
+  return out;
+}
+const orderPush = o => ({ title: `Nouvelle commande · ${Math.round(o.total).toLocaleString("fr-FR").replace(/\u202f|\u00a0/g, " ")} DA`, body: `${o.product}${o.variant ? " – " + o.variant : ""}${o.qty > 1 ? " ×" + o.qty : ""}\n${o.name} · ${String(o.wilayaCode).padStart(2, "0")} ${o.wilaya}${o.commune ? ", " + o.commune : ""}`, tag: o.num, url: "/?app=1#admin" });
 async function serverEvents(env, req, o) {
   const g = (await getDoc(env, "config", "pixels")) || {};
   const l = String(o.source || "").startsWith("landing:") ? await getDoc(env, "landings", String(o.source).slice(8)) : null, x = (l && l.px) || {};
@@ -371,6 +422,7 @@ async function createOrder(req, env, ctx) {
   const cust = await getDoc(env, "customers", phone);
   const o = { num, n: ((mx && mx.m) || 0) + 1, channel, conf: "pending", ship: "none", created: t, status: "new", pid: p.id || b.pid, product: p.name, variant: vi >= 0 ? vs[vi].label : "", vi, qty, unit, subtotal: sub, discount: disc, promo, shipping: ship, shipExtra: freeShip ? 0 : shipExtra, carrierPref: cpref, shipDeal: deal.label && deal.ship < base0 ? deal.label : "", shipType, total: sub - disc + ship, name, phone, wilayaCode: w, wilaya: WN[w - 1], commune, address: shipType === "home" ? address : "", tracking: "", note: String(b.remark || "").trim().slice(0, 300), offer: offer ? (offer.label || offer.qty + " pièces") : "", freeShip, stockDone: false, history: [{ s: "new", t }], source: src, pageUrl: String(b.pageUrl || "").slice(0, 300), fbclid: String(b.fbclid || "").slice(0, 200), ttclid: String(b.ttclid || "").slice(0, 200), blocked: !!(cust && cust.blocked) };
   await putDoc(env, "orders", num, o);
+  if (src !== "manuel") ctx.waitUntil(pushAll(env, orderPush(o)).catch(() => {}));
   ctx.waitUntil(serverEvents(env, req, o).catch(async e => { try { const cur = await getDoc(env, "orders", o.num); if (cur) await putDoc(env, "orders", o.num, { ...cur, capi: [["erreur", 0, String(e && e.message || e).slice(0, 300)]] }); } catch (_) {} }));
   return json({ num, total: o.total });
 }
@@ -638,6 +690,17 @@ async function route(req, env, ctx) {
       if (path.startsWith("/api/admin/")) {
         if (!(await isAdmin(req, env))) return bad("Non connecté", 401);
         const parts = path.slice(11).split("/").map(decodeURIComponent);
+        if (parts[0] === "push") {
+          if (parts[1] === "key" && m === "GET") return json({ key: (await vapid(env)).pub, devices: (await listCol(env, "pushsubs")).map(x => ({ id: x.id, name: x.name, created: x.created })) });
+          if (parts[1] === "subscribe" && m === "POST") {
+            const b = await req.json(); if (!b || !b.endpoint || !b.keys || !b.keys.p256dh || !b.keys.auth) return bad("Abonnement invalide");
+            const id = (await sha(b.endpoint)).slice(0, 24);
+            await putDoc(env, "pushsubs", id, { endpoint: b.endpoint, keys: { p256dh: b.keys.p256dh, auth: b.keys.auth }, name: String(b.name || "Appareil").slice(0, 80), created: Date.now() });
+            return json({ ok: true, id });
+          }
+          if (parts[1] === "remove" && m === "POST") { const b = await req.json(); const id = b.id || (b.endpoint ? (await sha(b.endpoint)).slice(0, 24) : ""); if (id) await delDoc(env, "pushsubs", id); return json({ ok: true }); }
+          if (parts[1] === "test" && m === "POST") { const r = await pushAll(env, { title: "Notifications Kuvam activées", body: "Vous serez prévenu à chaque nouvelle commande.", tag: "test", url: "/?app=1#admin" }); return json({ ok: true, sent: r }); }
+        }
         if (parts[0] === "all" && m === "GET") {
           const out = { config: {} };
           for (const c of (await listCol(env, "config"))) if (c.id !== "admin") out.config[c.id] = c;
