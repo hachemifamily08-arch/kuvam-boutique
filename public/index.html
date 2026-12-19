@@ -245,6 +245,7 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--cream)}tr.dim{opacity:.5
 .lprice{background:#F7F4EE;border:1px solid var(--sand);border-radius:14px;padding:16px;margin-top:6px}.offrow{display:grid;grid-template-columns:70px 110px 110px minmax(0,1fr) auto auto;gap:8px;align-items:center;margin-top:8px}.offrow input{margin:0}.offh{margin-top:10px}.offh small{font-weight:600;color:var(--muted,#6b6158)}@media(max-width:700px){.offrow{grid-template-columns:60px 1fr 1fr;border-bottom:1px solid var(--sand);padding-bottom:10px}.offrow .ofl{grid-column:1/-1}.offrow>.ck{grid-column:1/3}.offrow [data-orm]{justify-self:end}.offh{display:none}}
 .wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:2px 10px;max-height:240px;overflow:auto;border:1px solid var(--sand);border-radius:12px;padding:8px 12px;background:#fff}.wgrid .ck{margin:2px 0;font-size:13.5px}
 .carx{margin-top:14px;border-top:1px solid var(--sand);padding-top:12px}.carx .row{justify-content:space-between;margin:6px 0;font-size:14px}
+.livec{display:inline-flex;align-items:center;gap:6px;margin-inline-start:10px;padding:2px 10px;border-radius:999px;background:#e1f4e8;color:#1f7a4d;font-weight:600;font-size:13px}.livec i{width:8px;height:8px;border-radius:50%;background:#1f9a5d;animation:lv 1.6s infinite}@keyframes lv{50%{opacity:.3}}@media(prefers-reduced-motion:reduce){.livec i{animation:none}}
 .atop2{position:sticky;top:0;z-index:30;display:flex;gap:14px;align-items:center;padding:12px 28px;background:rgba(242,241,237,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--sand)}
 .gsearch{flex:1;max-width:560px}.gsearch input{padding:10px 16px;border-radius:999px;background:#fff;font-size:15px}
 .who{margin-left:auto}
@@ -388,7 +389,7 @@ S.assets={async upload(file){const b=await shrink(file);const r=await fetch("/ap
 async function loadPublic(){try{const d=await API.get("/api/public");S.config=d.site&&Object.keys(d.site).length?d.site:null;S.shipping=d.shipping;S.carrierDef=d.carrier||"";if(!S.canEdit){S.extras=d.extras||[];S.deals=d.deals||[]}if(!S.canEdit){S.products=d.products;S.pub=d.reviews}S.loaded=true;soon()}catch(_){S.loaded=true;soon()}}
 async function loadAdmin(){try{const d=await API.get("/api/admin/all");S.canEdit=true;const c=d.config||{};S.cfg=c;
   S.config=c.site&&Object.keys(c.site).length>1?c.site:S.config;S.shipping=(c.shipping||{}).rates||null;S.extras=(c.shipping||{}).extras||[];S.deals=(c.shipping||{}).deals||[];
-  S.products=d.products;S.promos=d.promos;S.pub=d.reviewsPublic;S.orders=d.orders;S.customers=d.customers;S.reviews=d.reviews;S.subs=d.subscribers;S.landings=d.landings;API.get("/api/admin/lastsync").then(x=>{S.lastSync=x}).catch(()=>{});soon();return true}
+  S.products=d.products;S.promos=d.promos;S.pub=d.reviewsPublic;S.orders=d.orders;S.customers=d.customers;S.reviews=d.reviews;S.subs=d.subscribers;S.landings=d.landings;S.visits=d.visits||[];S.live=d.live||[];API.get("/api/admin/lastsync").then(x=>{S.lastSync=x}).catch(()=>{});soon();return true}
   catch(e){if(e.status===401)S.canEdit=false;return false}}
 
 /* Pas de re-rendu pendant la saisie d'un formulaire */
@@ -596,30 +597,45 @@ const pc=x=>x==null?"—":Math.round(x*100)+" %";
 function metrics(l){const decided=l.filter(o=>["confirmed","cancelled"].includes(confOf(o))),conf=l.filter(o=>confOf(o)==="confirmed"),
   sent=l.filter(o=>o.carrier||!["none"].includes(shipOf(o))),del=l.filter(o=>shipOf(o)==="delivered"),ret=l.filter(o=>shipOf(o)==="returned");
   return {n:l.length,conf:conf.length,sent:sent.length,del:del.length,ret:ret.length,rev:sumT(del),cr:decided.length?conf.length/decided.length:null,dr:(del.length+ret.length)?del.length/(del.length+ret.length):null,aov:l.length?sumT(l)/l.length:null}}
+
+/* ---- Visiteurs ---- */
+const dzDay=t=>new Date(t+3600e3).toISOString().slice(0,10);
+const visIn=(from,to)=>(S.visits||[]).filter(v=>v.day>=from&&v.day<=to);
+function visPeriod(prev){const now=Date.now();if(S.period==="all")return prev?null:visIn("0000",dzDay(now));if(S.period==="0"){const d=dzDay(now-(prev?864e5:0));return visIn(d,d)}
+  const n=+S.period;return prev?visIn(dzDay(now-(2*n-1)*864e5),dzDay(now-n*864e5)):visIn(dzDay(now-(n-1)*864e5),dzDay(now))}
+const vsum=(l,f)=>(l||[]).reduce((a,v)=>a+(+v[f]||0),0);
+const SRCN={facebook:"Facebook",instagram:"Instagram",tiktok:"TikTok",snapchat:"Snapchat",google:"Google",youtube:"YouTube",direct:"Direct",autre:"Autres sites"};
+const liveN=()=>(S.live||[]).reduce((a,x)=>a+(+x.n||0),0);
 function aHome(){const now=Date.now(),span=S.period==="all"?0:S.period==="0"?864e5:(+S.period)*864e5;
   const os=S.orders.filter(inPeriod),prev=span?S.orders.filter(o=>S.period==="0"?dayKey(o.created)===dayKey(now-864e5):(o.created>=now-2*span&&o.created<now-span)):null;
   const a=metrics(os),b=prev?metrics(prev):null;
   const dl=(x,y,isPct)=>{if(!b||x==null||y==null)return "";const d=isPct?(x-y)*100:(y?((x-y)/y)*100:(x?100:0));if(!isFinite(d)||Math.abs(d)<.5)return `<em class="dl">=</em>`;return `<em class="dl ${d>0?"up":"down"}">${d>0?"+":""}${Math.round(d)}${isPct?" pts":" %"}</em>`};
-  const K=[["Commandes",a.n,dl(a.n,b&&b.n)],["Chiffre d'affaires livré",fmt(a.rev),dl(a.rev,b&&b.rev)],["Taux de confirmation",pc(a.cr),dl(a.cr,b&&b.cr,1)],["Taux de livraison",pc(a.dr),dl(a.dr,b&&b.dr,1)],["Panier moyen",a.aov==null?"—":fmt(a.aov),dl(a.aov,b&&b.aov)]];
+  const vl=visPeriod(false),vp=visPeriod(true),vu=vsum(vl,"uniq"),vstart=(S.visits||[]).reduce((m,v)=>!m||v.day<m?v.day:m,""),pStart=S.period==="all"?"0000":dzDay(Date.now()-(S.period==="0"?0:(+S.period-1)*864e5)),fullV=!!vstart&&pStart>=vstart;
+  const osV=os.filter(o=>vstart&&dzDay(o.created)>=vstart),pv0=vp&&vstart&&dzDay(Date.now()-(2*(+S.period||1)-1)*864e5)>=vstart;
+  const vu0=pv0?vsum(vp,"uniq"):null,cv=vu?osV.length/vu:null,cv0=vu0&&b?b.n/vu0:null;
+  const dlv=(x,y,isPct)=>{if(y==null||x==null||!vp)return "";const d=isPct?(x-y)*100:(y?((x-y)/y)*100:(x?100:0));if(!isFinite(d)||Math.abs(d)<.5)return `<em class="dl">=</em>`;return `<em class="dl ${d>0?"up":"down"}">${d>0?"+":""}${isPct?(Math.round(d*10)/10):Math.round(d)}${isPct?" pts":" %"}</em>`};
+  const K=[["Visiteurs",vu,dlv(vu,vu0)],["Taux de conversion",cv==null?"—":(Math.round(cv*1000)/10).toString().replace(".",",")+" %",dlv(cv,cv0,1)],["Commandes",a.n,dl(a.n,b&&b.n)],["Chiffre d'affaires livré",fmt(a.rev),dl(a.rev,b&&b.rev)],["Taux de confirmation",pc(a.cr),dl(a.cr,b&&b.cr,1)],["Taux de livraison",pc(a.dr),dl(a.dr,b&&b.dr,1)],["Panier moyen",a.aov==null?"—":fmt(a.aov),dl(a.aov,b&&b.aov)]];
   const all=S.orders,pend=all.filter(o=>confOf(o)==="pending").length,cb=all.filter(o=>confOf(o)==="callback").length,tosend=all.filter(o=>confOf(o)==="confirmed"&&!o.carrier&&shipOf(o)==="none").length,
     inship=all.filter(o=>["created","shipped"].includes(shipOf(o))).length,low=S.products.filter(p=>{const s=stockOf(p);return s!==null&&s<=3});
   const todo=[[pend,"commande(s) à confirmer par téléphone","c:pending"],[cb,"rappel(s) à faire","c:callback"],[tosend,"commande(s) confirmée(s) à envoyer au transporteur","send"],[S.reviews.length,"avis client à valider","t:avis"],[low.length,"produit(s) presque en rupture","t:produits"]].filter(x=>x[0]);
   const nd=S.period==="all"?60:S.period==="0"?14:Math.max(7,+S.period),days=[...Array(nd)].map((_,i)=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-nd+1+i);return d});
   const per=days.map(d=>{const l=all.filter(o=>dayKey(o.created)===dayKey(d));return [l.length,l.filter(o=>shipOf(o)==="delivered").length]}),mx=Math.max(1,...per.map(x=>x[0]));
-  const fun=[["Commandes reçues",a.n],["Confirmées",a.conf],["Envoyées au transporteur",a.sent],["Livrées",a.del]];
-  const pages=[...new Set(os.map(o=>o.source||"site"))].map(s=>[s,metrics(os.filter(o=>(o.source||"site")===s))]).sort((x,y)=>y[1].n-x[1].n);
-  return `<div id="pushnag"></div><div class="row"><div><h1>Bonjour</h1><p class="muted">${a.n?`${a.n} commande(s) sur la période choisie.`:"Aucune commande sur cette période."}</p></div>
+  const fun=[...(vu&&fullV?[["Visiteurs",vu]]:[]),["Commandes reçues",a.n],["Confirmées",a.conf],["Envoyées au transporteur",a.sent],["Livrées",a.del]],f0=(vu&&fullV?vu:0)||a.n;
+  const pv={};(vl||[]).forEach(v=>{pv[v.page]=(pv[v.page]||0)+(+v.uniq||0)});
+  const pages=[...new Set([...os.map(o=>o.source||"site"),...Object.keys(pv)])].map(s=>[s,metrics(os.filter(o=>(o.source||"site")===s)),pv[s]||0,osV.filter(o=>(o.source||"site")===s).length]).sort((x,y)=>(y[1].n-x[1].n)||(y[2]-x[2]));
+  const vsrc={};(vl||[]).forEach(v=>{const k=SRCN[v.src]||v.src;vsrc[k]=(vsrc[k]||0)+(+v.uniq||0)});
+  return `<div id="pushnag"></div><div class="row"><div><h1>Bonjour</h1><p class="muted">${a.n?`${a.n} commande(s) sur la période choisie.`:"Aucune commande sur cette période."} <span class="livec" id="livec" title="Visiteurs actifs ces 5 dernières minutes"><i></i>${liveN()} visiteur(s) en ce moment</span></p></div>
   <div class="seg" role="group" aria-label="Période">${[["0","Aujourd'hui"],["7","7 jours"],["30","30 jours"],["all","Tout"]].map(([k,t])=>`<button data-per="${k}" class="${S.period===k?"on":""}">${t}</button>`).join("")}</div></div>
   ${todo.length?`<div class="panel todo"><h3>À faire maintenant</h3>${todo.map(([n,l,g])=>`<button data-goto="${g}"><b>${n}</b><span>${l}</span><i>Voir</i></button>`).join("")}</div>`:`<div class="panel todo done"><h3>Tout est à jour</h3><p class="muted">Aucune commande en attente de confirmation ou d'envoi.${inship?` ${inship} colis en cours de livraison.`:""}</p></div>`}
   <div class="kpis">${K.map(([l,v,d])=>`<div class="kpi"><span>${l}</span><b>${v}</b>${d}</div>`).join("")}</div>
-  ${b?`<p class="muted" style="margin:-8px 0 18px">Comparaison avec la période précédente de même durée.</p>`:""}
+  ${b||(vstart&&!fullV)?`<p class="muted" style="margin:-8px 0 18px">${b?"Comparaison avec la période précédente de même durée.":""}${vstart&&!fullV?` Visiteurs comptés depuis le ${new Date(vstart+"T12:00:00").toLocaleDateString("fr-FR",{day:"numeric",month:"long"})} : le taux de conversion ne prend que les commandes reçues depuis.`:""}</p>`:""}
   <div class="side"><div class="panel"><h3>Commandes par jour</h3><div class="bars2">${per.map(([n,dlv],i)=>`<div title="${days[i].toLocaleDateString("fr-FR")} : ${n} commande(s), ${dlv} livrée(s)"><i style="height:${n*100/mx}%"><u style="height:${n?dlv*100/n:0}%"></u></i></div>`).join("")}</div>
     <div class="row xs"><span>${days[0].toLocaleDateString("fr-FR",{day:"numeric",month:"short"})}</span><span class="lg"><i class="k1"></i>Commandes <i class="k2"></i>Livrées</span><span>Aujourd'hui</span></div></div>
-    <div class="panel"><h3>Du clic à la livraison</h3>${fun.map(([l,n],i)=>`<div class="fun"><div class="row"><span>${l}</span><b>${n}${i&&a.n?` <small class="muted">${Math.round(n*100/a.n)} %</small>`:""}</b></div><div class="fb"><i style="width:${a.n?n*100/a.n:0}%"></i></div></div>`).join("")}
+    <div class="panel"><h3>Du clic à la livraison</h3>${fun.map(([l,n],i)=>`<div class="fun"><div class="row"><span>${l}</span><b>${n}${i&&f0?` <small class="muted">${(Math.round(n*1000/f0)/10).toString().replace(".",",")} %</small>`:""}</b></div><div class="fb"><i style="width:${f0?n*100/f0:0}%"></i></div></div>`).join("")}
     ${a.ret?`<p class="muted" style="margin-top:10px">${a.ret} colis retourné(s) sur la période.</p>`:""}</div></div>
-  <div class="panel"><h3>Performance par page de vente</h3>${pages.length?`<div class="scroll"><table><thead><tr><th>Page</th><th>Commandes</th><th>Confirmation</th><th>Livraison</th><th>CA livré</th></tr></thead><tbody>${pages.map(([s,m])=>`<tr><td><b>${esc(srcName(s))}</b></td><td>${m.n}</td><td>${pc(m.cr)}</td><td>${pc(m.dr)}</td><td>${fmt(m.rev)}</td></tr>`).join("")}</tbody></table></div>`:`<p class="muted">Pas encore de commandes sur cette période.</p>`}</div>
-  <div class="side3"><div class="panel"><h3>Produits les plus commandés</h3>${hbars(agg(os,o=>o.product,o=>+o.qty||1))}</div><div class="panel"><h3>Wilayas</h3>${hbars(agg(os,o=>o.wilaya,()=>1))}</div><div class="panel"><h3>Sources</h3>${hbars(agg(os,o=>CHN[chan(o)]||chan(o),()=>1))}</div></div>`}
-function bindHome(){$$("[data-per]").forEach(b=>b.onclick=()=>{S.period=b.dataset.per;go()});
+  <div class="panel"><h3>Performance par page de vente</h3>${pages.length?`<div class="scroll"><table><thead><tr><th>Page</th><th>Visiteurs</th><th>Commandes</th><th>Conversion</th><th>Confirmation</th><th>Livraison</th><th>CA livré</th></tr></thead><tbody>${pages.map(([s,m,v,nv])=>`<tr><td><b>${esc(srcName(s))}</b></td><td>${v||"—"}</td><td>${m.n}</td><td>${v?(Math.round(nv*1000/v)/10).toString().replace(".",",")+" %":"—"}</td><td>${pc(m.cr)}</td><td>${pc(m.dr)}</td><td>${fmt(m.rev)}</td></tr>`).join("")}</tbody></table></div>`:`<p class="muted">Pas encore de commandes sur cette période.</p>`}</div>
+  <div class="side3"><div class="panel"><h3>Produits les plus commandés</h3>${hbars(agg(os,o=>o.product,o=>+o.qty||1))}</div><div class="panel"><h3>Wilayas</h3>${hbars(agg(os,o=>o.wilaya,()=>1))}</div><div class="panel"><h3>Sources des commandes</h3>${hbars(agg(os,o=>CHN[chan(o)]||chan(o),()=>1))}</div><div class="panel"><h3>Sources des visiteurs</h3>${Object.keys(vsrc).length?hbars(Object.entries(vsrc).sort((x,y)=>y[1]-x[1])):`<p class="muted">Les visites s'afficheront ici dès les premiers visiteurs.</p>`}</div></div>`}
+function bindHome(){clearInterval(S._lv);S._lv=setInterval(async()=>{if(S.tab!=="accueil"&&S.tab)return clearInterval(S._lv);try{const r=await API.get("/api/admin/live");S.live=r.live;const e=$("livec");if(e)e.innerHTML=`<i></i>${liveN()} visiteur(s) en ce moment`}catch(_){}},60000);$$("[data-per]").forEach(b=>b.onclick=()=>{S.period=b.dataset.per;go()});
   $$("[data-goto]").forEach(b=>b.onclick=()=>{const g=b.dataset.goto;if(g.startsWith("t:")){S.tab=g.slice(2)}else{S.tab="commandes";S.osh="";S.opage="all";S.osrc="all";S.oq="";S.pg=0;
     if(g==="send"){S.oc="confirmed";S.osh="none"}else S.oc=g.slice(2)}go();scrollTo(0,0)})}
 

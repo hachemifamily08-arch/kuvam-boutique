@@ -30,7 +30,9 @@ function init(env) {
   if (!env.DB) throw new Error("La base D1 (binding DB) n'est pas reliée au Worker.");
   if (!ready) ready = env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS docs (col TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (col, id))"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, type TEXT, body BLOB, created INTEGER)")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, type TEXT, body BLOB, created INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (day TEXT NOT NULL, page TEXT NOT NULL, src TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 0, uniq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, page, src))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS live (vid TEXT PRIMARY KEY, page TEXT, ts INTEGER)")
   ]).catch(e => { ready = null; throw e; });
   return ready;
 }
@@ -552,7 +554,7 @@ async function landing(env, slug) {
 
 /* ---------------- Routeur ---------------- */
 // Formulaire intégrable sur une page externe : ces adresses répondent aux autres sites.
-const CORS_RE = /^\/api\/(product\/|communes|promo|orders$)/;
+const CORS_RE = /^\/api\/(product\/|communes|promo|orders$|v$)/;
 const CORSH = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type", "access-control-max-age": "86400" };
 export default {
   async fetch(req, env, ctx) {
@@ -568,13 +570,26 @@ export default {
 async function route(req, env, ctx) {
     const url = new URL(req.url), path = url.pathname, m = req.method;
     try {
+      // Visiteurs : chaque page vue envoie un petit signal (les robots et l'administrateur ne sont pas comptés).
+      if (path === "/api/v" && m === "POST") {
+        await init(env);
+        if (await isAdmin(req, env)) return new Response(null, { status: 204 });
+        let b = {}; try { b = JSON.parse(await req.text()); } catch (_) {}
+        const page = String(b.p || "site").slice(0, 80), vid = String(b.vid || "").replace(/[^a-z0-9]/gi, "").slice(0, 32), src = String(b.s || "direct").replace(/[^a-z0-9_.-]/gi, "").toLowerCase().slice(0, 30) || "direct";
+        if (/bot|crawl|spider|facebookexternalhit|preview/i.test(req.headers.get("user-agent") || "")) return new Response(null, { status: 204 });
+        const now = Date.now(), day = new Date(now + 3600e3).toISOString().slice(0, 10), st = [];
+        if (!b.hb) st.push(env.DB.prepare("INSERT INTO visits (day, page, src, views, uniq) VALUES (?, ?, ?, 1, ?) ON CONFLICT (day, page, src) DO UPDATE SET views = views + 1, uniq = uniq + excluded.uniq").bind(day, page, src, b.u ? 1 : 0));
+        if (vid) st.push(env.DB.prepare("INSERT INTO live (vid, page, ts) VALUES (?, ?, ?) ON CONFLICT (vid) DO UPDATE SET page = excluded.page, ts = excluded.ts").bind(vid, page, now));
+        if (st.length) await env.DB.batch(st);
+        return new Response(null, { status: 204 });
+      }
       // Formulaire pour page externe : <div id="kuvam-form" data-product="..."></div><script src="https://kuvam-decoration.com/embed.js" defer></script>
       if (path === "/embed.js") {
         await init(env);
         const ids = await pixelIds(env), o = url.origin;
         const js = `(function(){var O=${JSON.stringify(o)};window.KV_API=O;var b=document.getElementById("kuvam-form");` +
           `function add(s){var e=document.createElement("script");e.src=O+s;e.defer=true;e.charset="utf-8";document.head.appendChild(e);return e}` +
-          `if(!(b&&b.getAttribute("data-pixels")==="non")&&!window.KV_PX){window.KV_PX=${JSON.stringify(ids).replace(/</g, "\\u003c")};add("/px.js")}add("/form.js")})();`;
+          `if(!window.KV_PX){window.KV_PX=(b&&b.getAttribute("data-pixels")==="non")?{}:${JSON.stringify(ids).replace(/</g, "\\u003c")};add("/px.js")}add("/form.js")})();`;
         return new Response(js, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=300", "access-control-allow-origin": "*" } });
       }
       // Pages statiques (boutique) avec pixels injectés
@@ -690,6 +705,7 @@ async function route(req, env, ctx) {
       if (path.startsWith("/api/admin/")) {
         if (!(await isAdmin(req, env))) return bad("Non connecté", 401);
         const parts = path.slice(11).split("/").map(decodeURIComponent);
+        if (parts[0] === "live" && m === "GET") return json({ live: (await env.DB.prepare("SELECT page, COUNT(*) AS n FROM live WHERE ts > ? GROUP BY page").bind(Date.now() - 5 * 60e3).all()).results });
         if (parts[0] === "push") {
           if (parts[1] === "key" && m === "GET") return json({ key: (await vapid(env)).pub, devices: (await listCol(env, "pushsubs")).map(x => ({ id: x.id, name: x.name, created: x.created })) });
           if (parts[1] === "subscribe" && m === "POST") {
@@ -705,6 +721,9 @@ async function route(req, env, ctx) {
           const out = { config: {} };
           for (const c of (await listCol(env, "config"))) if (c.id !== "admin") out.config[c.id] = c;
           await Promise.all(COLS.filter(c => c !== "config").map(async c => { out[c] = await listCol(env, c, c === "landings" ? ["html", "htmlParts"] : null); }));
+          const since = new Date(Date.now() + 3600e3 - 400 * 864e5).toISOString().slice(0, 10);
+          out.visits = (await env.DB.prepare("SELECT day, page, src, views, uniq FROM visits WHERE day >= ?").bind(since).all()).results;
+          out.live = (await env.DB.prepare("SELECT page, COUNT(*) AS n FROM live WHERE ts > ? GROUP BY page").bind(Date.now() - 5 * 60e3).all()).results;
           out.carrierNames = Object.fromEntries(Object.entries(CARRIERS).map(([k, v]) => [k, v.name]));
           return json(out);
         }
@@ -777,5 +796,6 @@ async function route(req, env, ctx) {
     }
 }
 async function scheduledRun(event, env, ctx) {
+  ctx.waitUntil(init(env).then(() => env.DB.prepare("DELETE FROM live WHERE ts < ?").bind(Date.now() - 864e5).run()).catch(() => {}));
     ctx.waitUntil(init(env).then(() => syncAll(env)));
 }

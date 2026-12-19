@@ -66,4 +66,25 @@
     } catch (e) {}
   };
   window.kvClick = function () { try { return { fbclid: localStorage.getItem("kv_fbclid") || "", ttclid: localStorage.getItem("kv_ttclid") || "", utm: localStorage.getItem("kv_utm") || "", gclid: localStorage.getItem("kv_gclid") || "" }; } catch (e) { return {}; } };
+
+  /* Compteur de visiteurs : une visite par page et par jour, plus un signal "en ligne" toutes les minutes. */
+  try {
+    if (!/^#admin/.test(location.hash)) {
+      var api = window.KV_API || "", ls = window.localStorage, q2 = new URLSearchParams(location.search);
+      var vid = ls.getItem("kv_vid"); if (!vid) { vid = Math.random().toString(36).slice(2) + Date.now().toString(36); ls.setItem("kv_vid", vid); }
+      var box = document.getElementById("kuvam-form"), lp = box && box.getAttribute("data-landing");
+      var page = window.KV_PAGE || (lp ? "landing:" + lp : /^\/p\//.test(location.pathname) ? "landing:" + decodeURIComponent(location.pathname.slice(3)).replace(/\/$/, "") : /^\/merci\//.test(location.pathname) ? "" : api ? "externe:" + location.hostname : "site");
+      var ref = ""; try { ref = document.referrer ? new URL(document.referrer).hostname : ""; } catch (e) {}
+      var src = (q2.get("utm_source") || "").toLowerCase() || (q2.get("fbclid") ? "facebook" : q2.get("ttclid") ? "tiktok" : q2.get("gclid") ? "google" : q2.get("ScCid") ? "snapchat" : "") ||
+        (/facebook|fb\.|messenger/.test(ref) ? "facebook" : /instagram/.test(ref) ? "instagram" : /tiktok/.test(ref) ? "tiktok" : /snapchat/.test(ref) ? "snapchat" : /google\./.test(ref) ? "google" : /youtube/.test(ref) ? "youtube" : ref && ref !== location.hostname ? "autre" : "direct");
+      if (/^(fb|ig|an|msg)$/.test(src)) src = src === "ig" ? "instagram" : "facebook";
+      var send = function (o) { var body = JSON.stringify(o); try { if (navigator.sendBeacon && navigator.sendBeacon(api + "/api/v", new Blob([body], { type: "text/plain" }))) return; } catch (e) {} fetch(api + "/api/v", { method: "POST", body: body, keepalive: true, headers: { "content-type": "text/plain" } }).catch(function () {}); };
+      if (page) {
+        var day = new Date(Date.now() + 3600e3).toISOString().slice(0, 10), uk = "kv_v_" + day + "_" + page, first = !ls.getItem(uk);
+        if (first) ls.setItem(uk, "1");
+        send({ p: page, s: src, u: first ? 1 : 0, vid: vid });
+        var beats = 0, hb = setInterval(function () { if (++beats > 30) return clearInterval(hb); if (document.visibilityState === "visible") send({ p: page, vid: vid, hb: 1 }); }, 60000);
+      }
+    }
+  } catch (e) {}
 })();
