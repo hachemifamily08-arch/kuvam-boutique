@@ -107,9 +107,9 @@ async function pixelIdsFor(env, l) {
   const base = x.global === false ? { meta: "", tiktok: "", snap: "", gtag: "", gads: "" } : g;
   return { meta: joinIds(base.meta, x.meta || ""), tiktok: joinIds(base.tiktok, x.tiktok || ""), snap: joinIds(base.snap, x.snap || ""), gtag: joinIds(base.gtag, x.gtag || ""), gads: x.gads || base.gads || "" };
 }
-async function pxHead(env, l) {
+async function pxHead(env, l, lazy) {
   const ids = await pixelIdsFor(env, l);
-  return `<script>window.KV_PX=${JSON.stringify(ids).replace(/</g, "\\u003c")}</script><script src="/px.js"></script>`;
+  return `<script>window.KV_PX=${JSON.stringify(ids).replace(/</g, "\\u003c")}</script><script src="/px.js"${lazy ? " defer" : ""}></script>`;
 }
 function injectHead(html, snippet) {
   if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, m => m + snippet);
@@ -438,10 +438,44 @@ async function thanksPage(env, slug, num) {
     (soc.filter(x => x[0] !== "wa").length ? `<p class="fl">${T.follow}</p><div class="soc">${soc.filter(x => x[0] !== "wa").map(([k, u, n]) => `<a href="${esc(u)}" target="_blank" rel="noopener" style="background:${CBG[k]}" aria-label="${n}">${ICON[k]}</a>`).join("")}</div>` : "") +
     `<p><a class="bk" href="/p/${esc(slug)}">${T.back}</a></p></main>`;
   let mu = null; if (ok) { const u = await metaUser(o); mu = {}; for (const k in u) mu[k] = u[k][0]; mu.tt_ph = await sha("+213" + String(o.phone).slice(1)); }
-  const track = ok ? `<script>(function(){try{if(sessionStorage.getItem("kv_buy_${esc(o.num)}"))return;sessionStorage.setItem("kv_buy_${esc(o.num)}","1")}catch(e){}window.kvTrack&&kvTrack("buy",${JSON.stringify({ id: o.pid, name: o.product, value: o.total }).replace(/</g, "\\u003c")},${JSON.stringify(o.num)},${JSON.stringify(mu)})})();</script>` : "";
+  const track = ok ? `<script>document.addEventListener("DOMContentLoaded",function(){try{if(sessionStorage.getItem("kv_buy_${esc(o.num)}"))return;sessionStorage.setItem("kv_buy_${esc(o.num)}","1")}catch(e){}window.kvTrack&&kvTrack("buy",${JSON.stringify({ id: o.pid, name: o.product, value: o.total }).replace(/</g, "\\u003c")},${JSON.stringify(o.num)},${JSON.stringify(mu)})});</script>` : "";
   const html = `<!DOCTYPE html><html lang="${lang}" dir="${lang === "ar" ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(th.title || T.title)}</title>` +
     `<style>body{margin:0;background:#F2F1ED;color:#1d2a24;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}.t{max-width:520px;margin:28px auto;padding:28px 22px;background:#fff;border-radius:20px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.06)}.ck{width:72px;height:72px;margin:0 auto 10px;border-radius:50%;background:${acc};color:#fff;font-size:40px;line-height:72px}h1{font-size:24px;margin:6px 0 8px}.sum{border:1px solid #DAD4C9;border-radius:14px;padding:6px 14px;margin:18px 0;text-align:start}.sum div{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #eee}.sum div:last-child{border:0}.sum span{opacity:.7}.btn{display:flex;align-items:center;justify-content:center;gap:10px;background:#25D366;color:#fff;text-decoration:none;font-weight:800;border-radius:999px;padding:14px;margin:12px 0}.fl{margin:18px 0 8px;opacity:.7}.soc{display:flex;justify-content:center;gap:12px}.soc a{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center}.bk{color:${acc}}</style></head><body>${body}${track}</body></html>`;
-  return new Response(injectHead(injectBody(html, lpBar(l), ""), await pxHead(env, l)), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  return new Response(injectHead(injectBody(html, lpBar(l), ""), await pxHead(env, l, true)), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+}
+
+/* ---------- Vitesse des landing pages ----------
+   Les images, sons et polices collés dans le code (data:…;base64) alourdissent la page : le téléphone doit tout télécharger
+   avant d'afficher la suite. On les range une fois comme fichiers séparés (/img/m…), gardés en cache par le navigateur et Cloudflare.
+   Le code de la page enregistré dans le tableau de bord ne change pas. */
+const EXT_CACHE = new Map();
+async function externalize(env, html, key) {
+  if (EXT_CACHE.has(key)) return EXT_CACHE.get(key);
+  const re = /data:((?:image|audio|video|font)\/[a-z0-9.+-]+);base64,([A-Za-z0-9+\/=]{3000,})/gi, found = new Map();
+  let m; while ((m = re.exec(html))) if (!found.has(m[0])) found.set(m[0], { type: m[1].toLowerCase(), b64: m[2] });
+  if (found.size) {
+    const ids = new Map();
+    for (const [uri, f] of found) ids.set(uri, "m" + (await sha(uri)).slice(0, 24));
+    const list = [...ids.values()], have = new Set();
+    for (let i = 0; i < list.length; i += 50) {
+      const part = list.slice(i, i + 50), { results } = await env.DB.prepare(`SELECT id FROM files WHERE id IN (${part.map(() => "?").join(",")})`).bind(...part).all();
+      for (const r of results) have.add(r.id);
+    }
+    for (const [uri, f] of found) {
+      const id = ids.get(uri); if (have.has(id)) continue;
+      const bin = atob(f.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      if (u8.length > 1900000) { ids.delete(uri); continue; }
+      await env.DB.prepare("INSERT OR IGNORE INTO files (id, type, body, created) VALUES (?, ?, ?, ?)").bind(id, f.type, u8, Date.now()).run();
+    }
+    html = html.replace(re, (all) => ids.has(all) ? "/img/" + ids.get(all) : all);
+  }
+  // Images hors du haut de page : chargées seulement quand le client s'en approche ; sons : chargés au clic.
+  let n = 0;
+  html = html.replace(/<img\b(?![^>]*\bloading=)/gi, t => (n++ < 2 ? t : t + ' loading="lazy" decoding="async"'));
+  html = html.replace(/<audio\b(?![^>]*\bpreload=)/gi, t => t + ' preload="none"');
+  if (EXT_CACHE.size > 50) EXT_CACHE.clear();
+  EXT_CACHE.set(key, html);
+  return html;
 }
 async function landing(env, slug) {
   const l = await getLanding(env, slug);
@@ -457,9 +491,10 @@ async function landing(env, slug) {
     const block = `<section id="commander" style="max-width:560px;margin:32px auto;padding:0 16px">${form}</section>`;
     html = /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, block + "</body>") : html + block;
   }
+  html = await externalize(env, html, slug + ":" + (l.t || 0) + ":" + html.length);
   const site = (await getDoc(env, "config", "site")) || {};
   html = injectBody(html, lpBar(l), lpContact(l, site, false));
-  html = injectHead(html, await pxHead(env, l));
+  html = injectHead(html, await pxHead(env, l, true));
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
@@ -511,7 +546,15 @@ async function route(req, env, ctx) {
         await init(env);
         const f = await env.DB.prepare("SELECT type, body FROM files WHERE id = ?").bind(path.slice(5)).first();
         if (!f) return new Response("Image introuvable", { status: 404 });
-        return new Response(new Uint8Array(f.body), { headers: { "content-type": f.type || "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } });
+        const body = new Uint8Array(f.body), hd = { "content-type": f.type || "image/jpeg", "cache-control": "public, max-age=31536000, immutable", "accept-ranges": "bytes" };
+        // Sons et vidéos : l'iPhone lit par morceaux (Range).
+        const rg = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("Range") || "");
+        if (rg && (rg[1] || rg[2])) {
+          let a = rg[1] ? +rg[1] : Math.max(0, body.length - +rg[2]), z = rg[1] && rg[2] ? Math.min(+rg[2], body.length - 1) : body.length - 1;
+          if (a >= body.length || a > z) return new Response(null, { status: 416, headers: { "content-range": `bytes */${body.length}` } });
+          return new Response(body.slice(a, z + 1), { status: 206, headers: { ...hd, "content-range": `bytes ${a}-${z}/${body.length}` } });
+        }
+        return new Response(body, { headers: hd });
       }
       if (!path.startsWith("/api/")) return env.ASSETS.fetch(req);
       await init(env);
