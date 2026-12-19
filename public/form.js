@@ -140,7 +140,8 @@
           if (!x[0]) { b.disabled = false; b.textContent = label0; return err(x[1].error || T.eNet); }
           var TH = LP.thanks;
           if (TH && TH.mode === "page" && slug) { location.href = API + "/merci/" + encodeURIComponent(slug) + "?n=" + encodeURIComponent(x[1].num); return; }
-          if (!x[1].duplicate && window.kvTrack) kvTrack("buy", { id: pid, name: p.name, value: x[1].total }, x[1].num);
+          var ev = { id: pid, name: p.name, value: x[1].total }, wsel = $("kv-wi"), wtx = wsel && wsel.selectedIndex > 0 ? D.wilayas[+wsel.value - 1] : "";
+          if (!x[1].duplicate && window.kvTrack) { if (window.kvUser) kvUser({ phone: ph, name: val("kv-fn"), commune: val("kv-cm"), wilaya: wtx }).then(function (u) { kvTrack("buy", ev, x[1].num, u); }); else kvTrack("buy", ev, x[1].num); }
           if (TH && TH.mode === "url" && TH.url) { setTimeout(function () { location.href = TH.url + (TH.url.indexOf("?") < 0 ? "?" : "&") + "commande=" + encodeURIComponent(x[1].num); }, 900); }
           var wa = D.site.whatsapp ? "https://wa.me/" + encodeURIComponent(D.site.whatsapp) + "?text=" + encodeURIComponent((rtl ? "\u0627\u0644\u0633\u0644\u0627\u0645 \u0639\u0644\u064a\u0643\u0645\u060c \u0637\u0644\u0628\u062a \u0644\u0644\u062a\u0648 " : "Bonjour, je viens de passer la commande ") + x[1].num + " (" + p.name + ").") : "";
           var stk = document.querySelector(".kv-stick"); if (stk) stk.remove();

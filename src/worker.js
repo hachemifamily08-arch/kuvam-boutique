@@ -115,12 +115,24 @@ function injectHead(html, snippet) {
   if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, m => m + snippet);
   return snippet + html;
 }
+// Données client pour le ciblage Meta (hachées en SHA-256, comme Meta le demande) : téléphone, prénom, nom, commune, wilaya, pays, identifiant.
+const norm = v => String(v || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\u0600-\u06ff]/g, "");
+async function metaUser(o) {
+  const parts = String(o.name || "").trim().split(/\s+/), u = { ph: [await sha("213" + String(o.phone).slice(1))], country: [await sha("dz")], external_id: [await sha(o.phone)] };
+  if (parts[0]) u.fn = [await sha(norm(parts[0]))];
+  if (parts.length > 1) u.ln = [await sha(norm(parts.slice(1).join("")))];
+  if (o.commune) u.ct = [await sha(norm(o.commune))];
+  if (o.wilaya) u.st = [await sha(norm(o.wilaya))];
+  return u;
+}
 async function serverEvents(env, req, o) {
   const g = (await getDoc(env, "config", "pixels")) || {};
   const l = String(o.source || "").startsWith("landing:") ? await getDoc(env, "landings", String(o.source).slice(8)) : null, x = (l && l.px) || {};
   const list = [];
   if (!(l && x.global === false)) list.push(g);
-  if (l && ((x.meta && x.metaToken) || (x.tiktok && x.tiktokToken))) list.push({ metaPixel: x.metaToken ? String(x.meta).split(",")[0].trim() : "", metaToken: x.metaToken, metaTest: x.metaTest, tiktokPixel: x.tiktokToken ? String(x.tiktok).split(",")[0].trim() : "", tiktokToken: x.tiktokToken });
+  const lm = String(x.meta || "").split(",")[0].trim(), lt = String(x.tiktok || "").split(",")[0].trim();
+  const dupM = list.some(p => p.metaPixel === lm), dupT = list.some(p => p.tiktokPixel === lt);
+  if (l && ((x.meta && x.metaToken && !dupM) || (x.tiktok && x.tiktokToken && !dupT))) list.push({ metaPixel: x.metaToken && !dupM ? lm : "", metaToken: x.metaToken, metaTest: x.metaTest, tiktokPixel: x.tiktokToken && !dupT ? lt : "", tiktokToken: x.tiktokToken });
   const tasks = [];
   for (const px of list) await pixelTasks(px, req, o, tasks);
   if (!tasks.length) return;
@@ -134,9 +146,9 @@ async function pixelTasks(px, req, o, tasks) {
   const e164 = "213" + String(o.phone).slice(1);
   if (px.metaPixel && px.metaToken) {
     const fbc = ck._fbc || (o.fbclid ? `fb.1.${o.created}.${o.fbclid}` : undefined);
-    const ud = { ph: [await sha(e164)], fn: [await sha(String(o.name).trim().split(/\s+/)[0].toLowerCase())], ct: [await sha(String(o.commune).toLowerCase().replace(/[^a-z]/g, ""))], country: [await sha("dz")], client_ip_address: ip, client_user_agent: ua, external_id: [await sha(o.phone)] };
+    const ud = await metaUser(o); Object.assign(ud, { client_ip_address: ip, client_user_agent: ua });
     if (ck._fbp) ud.fbp = ck._fbp; if (fbc) ud.fbc = fbc;
-    const body = { data: [{ event_name: "Purchase", event_time: Math.floor(o.created / 1000), event_id: o.num, action_source: "website", event_source_url: o.pageUrl || undefined, user_data: ud, custom_data: { currency: "DZD", value: o.total, content_ids: [o.pid], content_type: "product", content_name: o.product, num_items: o.qty } }] };
+    const body = { data: [{ event_name: "Purchase", event_time: Math.floor(o.created / 1000), event_id: o.num, action_source: "website", event_source_url: o.pageUrl || undefined, user_data: ud, custom_data: { currency: "DZD", value: o.total, order_id: o.num, content_ids: [o.pid], content_type: "product", content_name: o.product, num_items: o.qty, contents: [{ id: o.pid, quantity: o.qty, item_price: o.unit }] } }] };
     if (px.metaTest) body.test_event_code = px.metaTest;
     tasks.push(fetch(`https://graph.facebook.com/${GRAPH}/${encodeURIComponent(px.metaPixel)}/events?access_token=${encodeURIComponent(px.metaToken)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(async r => ["meta", r.status, r.ok ? "" : JSON.stringify(await safeJson(r)).slice(0, 300)]));
   }
@@ -425,7 +437,8 @@ async function thanksPage(env, slug, num) {
     (waU && th.wa !== false ? `<a class="btn" href="${esc(waU)}" target="_blank" rel="noopener">${ICON.wa}<span>${esc(th.waText || T.wa)}</span></a>` : "") +
     (soc.filter(x => x[0] !== "wa").length ? `<p class="fl">${T.follow}</p><div class="soc">${soc.filter(x => x[0] !== "wa").map(([k, u, n]) => `<a href="${esc(u)}" target="_blank" rel="noopener" style="background:${CBG[k]}" aria-label="${n}">${ICON[k]}</a>`).join("")}</div>` : "") +
     `<p><a class="bk" href="/p/${esc(slug)}">${T.back}</a></p></main>`;
-  const track = ok ? `<script>(function(){try{if(sessionStorage.getItem("kv_buy_${esc(o.num)}"))return;sessionStorage.setItem("kv_buy_${esc(o.num)}","1")}catch(e){}window.kvTrack&&kvTrack("buy",${JSON.stringify({ id: o.pid, name: o.product, value: o.total }).replace(/</g, "\\u003c")},${JSON.stringify(o.num)})})();</script>` : "";
+  let mu = null; if (ok) { const u = await metaUser(o); mu = {}; for (const k in u) mu[k] = u[k][0]; mu.tt_ph = await sha("+213" + String(o.phone).slice(1)); }
+  const track = ok ? `<script>(function(){try{if(sessionStorage.getItem("kv_buy_${esc(o.num)}"))return;sessionStorage.setItem("kv_buy_${esc(o.num)}","1")}catch(e){}window.kvTrack&&kvTrack("buy",${JSON.stringify({ id: o.pid, name: o.product, value: o.total }).replace(/</g, "\\u003c")},${JSON.stringify(o.num)},${JSON.stringify(mu)})})();</script>` : "";
   const html = `<!DOCTYPE html><html lang="${lang}" dir="${lang === "ar" ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(th.title || T.title)}</title>` +
     `<style>body{margin:0;background:#F2F1ED;color:#1d2a24;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}.t{max-width:520px;margin:28px auto;padding:28px 22px;background:#fff;border-radius:20px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.06)}.ck{width:72px;height:72px;margin:0 auto 10px;border-radius:50%;background:${acc};color:#fff;font-size:40px;line-height:72px}h1{font-size:24px;margin:6px 0 8px}.sum{border:1px solid #DAD4C9;border-radius:14px;padding:6px 14px;margin:18px 0;text-align:start}.sum div{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #eee}.sum div:last-child{border:0}.sum span{opacity:.7}.btn{display:flex;align-items:center;justify-content:center;gap:10px;background:#25D366;color:#fff;text-decoration:none;font-weight:800;border-radius:999px;padding:14px;margin:12px 0}.fl{margin:18px 0 8px;opacity:.7}.soc{display:flex;justify-content:center;gap:12px}.soc a{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center}.bk{color:${acc}}</style></head><body>${body}${track}</body></html>`;
   return new Response(injectHead(injectBody(html, lpBar(l), ""), await pxHead(env, l)), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });

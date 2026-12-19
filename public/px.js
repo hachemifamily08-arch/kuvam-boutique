@@ -30,8 +30,25 @@
   }
 
   /* kvTrack("view" | "start" | "buy", {id, name, value}, idEvenement) */
-  window.kvTrack = function (ev, d, eid) {
+  /* kvUser({phone, name, commune, wilaya}) : données client hachées (SHA-256) pour le ciblage avancé. */
+  var norm = function (v) { return String(v || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\u0600-\u06ff]/g, ""); };
+  var sha = function (v) { return crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)).then(function (b) { return Array.prototype.map.call(new Uint8Array(b), function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""); }); };
+  window.kvUser = function (c) {
+    try {
+      if (!window.crypto || !crypto.subtle || !c || !c.phone) return Promise.resolve(null);
+      var parts = String(c.name || "").trim().split(/\s+/), keys = [], vals = [];
+      var add = function (k, v) { if (v) { keys.push(k); vals.push(sha(v)); } };
+      add("ph", "213" + String(c.phone).slice(1)); add("external_id", String(c.phone)); add("country", "dz"); add("tt_ph", "+213" + String(c.phone).slice(1));
+      add("fn", norm(parts[0])); if (parts.length > 1) add("ln", norm(parts.slice(1).join(""))); add("ct", norm(c.commune)); add("st", norm(c.wilaya));
+      return Promise.all(vals).then(function (h) { var u = {}; keys.forEach(function (k, i) { u[k] = h[i]; }); return u; }).catch(function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
+  };
+  window.kvTrack = function (ev, d, eid, user) {
     d = d || {};
+    if (user) {
+      try { if (window.fbq && P.meta) { var mu = {}; ["ph", "fn", "ln", "ct", "st", "country", "external_id"].forEach(function (k) { if (user[k]) mu[k] = user[k]; }); P.meta.split(",").forEach(function (id) { if (id.trim()) fbq("init", id.trim(), mu); }); } } catch (e) {}
+      try { if (window.ttq && user.tt_ph) ttq.identify({ phone_number: user.tt_ph, external_id: user.external_id }); } catch (e) {}
+    }
     try {
       if (window.fbq) fbq('track', { view: 'ViewContent', start: 'InitiateCheckout', buy: 'Purchase' }[ev], { value: d.value, currency: 'DZD', content_ids: d.id ? [d.id] : undefined, content_name: d.name, content_type: 'product' }, eid ? { eventID: eid } : undefined);
     } catch (e) {}
