@@ -118,6 +118,20 @@
     box.querySelectorAll("[name=kv-sh]").forEach(function (r) { r.addEventListener("change", function () { drawCm(); calc(); }); });
     box.querySelectorAll("[data-v]").forEach(function (b) { b.onclick = function () { vi = +b.getAttribute("data-v"); showVar(); }; });
     box.querySelectorAll("[data-o]").forEach(function (b) { b.onclick = function () { oi = +b.getAttribute("data-o"); showVar(); }; });
+    // Panier abandonne : des que le telephone est valide, on garde ce que le client a rempli (s'il ne valide pas, il apparait dans le tableau de bord).
+    var aid = Math.random().toString(36).slice(2) + Date.now().toString(36), abT = 0, abLast = "", done = false;
+    var normPh = function (v) { var x = String(v || "").replace(/[\u0660-\u0669]/g, function (d) { return d.charCodeAt(0) - 1632; }).replace(/\D/g, "").replace(/^00213|^213/, "0"); if (/^[5-7]\d{8}$/.test(x)) x = "0" + x; return x; };
+    var abSend = function (beacon) {
+      if (done || preview) return; var ph = normPh(val("kv-ph")); if (!/^0[5-7]\d{8}$/.test(ph)) return;
+      var k = calc(), body = JSON.stringify({ aid: aid, pid: pid, source: source, name: val("kv-fn"), phone: ph, wilayaCode: k.w, commune: val("kv-cm"), shipType: k.sh, offer: oi, vi: vi, qty: k.q, pageUrl: location.href, website: val("kv-hp") });
+      if (body === abLast) return; abLast = body;
+      try { if (beacon && navigator.sendBeacon && navigator.sendBeacon(API + "/api/abandon", new Blob([body], { type: "text/plain" }))) return; } catch (e) {}
+      fetch(API + "/api/abandon", { method: "POST", body: body, keepalive: true, headers: { "content-type": "text/plain" } }).catch(function () {});
+    };
+    box.querySelector("form").addEventListener("input", function () { clearTimeout(abT); abT = setTimeout(abSend, 2500); });
+    box.querySelector("form").addEventListener("change", function () { clearTimeout(abT); abT = setTimeout(abSend, 1500); });
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") abSend(true); });
+    window.addEventListener("pagehide", function () { abSend(true); });
     box.querySelector("form").addEventListener("input", function () { calc(); if (!started) { started = true; window.kvTrack && kvTrack("start", { id: pid, name: p.name, value: unit() }); } });
     if ($("kv-pc")) $("kv-pc").addEventListener("change", function () {
       var c = val("kv-pc"); promo = null; if (!c) { calc(); return; }
@@ -141,6 +155,7 @@
         .then(function (r) { return r.json().then(function (d) { return [r.ok, d]; }); })
         .then(function (x) {
           if (!x[0]) { b.disabled = false; b.textContent = label0; return err(x[1].error || T.eNet); }
+          done = true; clearTimeout(abT);
           var TH = LP.thanks;
           if (TH && TH.mode === "page" && slug) { location.href = API + "/merci/" + encodeURIComponent(slug) + "?n=" + encodeURIComponent(x[1].num); return; }
           var ev = { id: pid, name: p.name, value: x[1].total }, wsel = $("kv-wi"), wtx = wsel && wsel.selectedIndex > 0 ? D.wilayas[+wsel.value - 1] : "";

@@ -2,7 +2,7 @@
 // Rôles : API de la boutique, tableau de bord, transporteurs, pixels côté serveur, landing pages /p/<adresse>.
 
 const GRAPH = "v23.0"; // version de l'API Meta (Conversions API)
-const COLS = ["config", "products", "promos", "reviewsPublic", "orders", "customers", "reviews", "subscribers", "landings"];
+const COLS = ["config", "products", "promos", "reviewsPublic", "orders", "customers", "reviews", "subscribers", "landings", "abandons"];
 const WN = "Adrar,Chlef,Laghouat,Oum El Bouaghi,Batna,Béjaïa,Biskra,Béchar,Blida,Bouira,Tamanrasset,Tébessa,Tlemcen,Tiaret,Tizi Ouzou,Alger,Djelfa,Jijel,Sétif,Saïda,Skikda,Sidi Bel Abbès,Annaba,Guelma,Constantine,Médéa,Mostaganem,M'Sila,Mascara,Ouargla,Oran,El Bayadh,Illizi,Bordj Bou Arréridj,Boumerdès,El Tarf,Tindouf,Tissemsilt,El Oued,Khenchela,Souk Ahras,Tipaza,Mila,Aïn Defla,Naâma,Aïn Témouchent,Ghardaïa,Relizane,Timimoun,Bordj Badji Mokhtar,Ouled Djellal,Béni Abbès,In Salah,In Guezzam,Touggourt,Djanet,El M'Ghair,El Meniaa".split(",");
 const SOUTH = new Set([1, 3, 8, 11, 17, 30, 32, 33, 37, 39, 45, 47, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
 const defRate = c => c === 9 ? { home: 400, desk: 300, on: true } : c === 16 ? { home: 500, desk: 350, on: true } : SOUTH.has(c) ? { home: 1200, desk: 800, on: true } : { home: 700, desk: 450, on: true };
@@ -425,6 +425,9 @@ async function createOrder(req, env, ctx) {
   const o = { num, n: ((mx && mx.m) || 0) + 1, channel, conf: "pending", ship: "none", created: t, status: "new", pid: p.id || b.pid, product: p.name, variant: vi >= 0 ? vs[vi].label : "", vi, qty, unit, subtotal: sub, discount: disc, promo, shipping: ship, shipExtra: freeShip ? 0 : shipExtra, carrierPref: cpref, shipDeal: deal.label && deal.ship < base0 ? deal.label : "", shipType, total: sub - disc + ship, name, phone, wilayaCode: w, wilaya: WN[w - 1], commune, address: shipType === "home" ? address : "", tracking: "", note: String(b.remark || "").trim().slice(0, 300), offer: offer ? (offer.label || offer.qty + " pièces") : "", freeShip, stockDone: false, history: [{ s: "new", t }], source: src, pageUrl: String(b.pageUrl || "").slice(0, 300), fbclid: String(b.fbclid || "").slice(0, 200), ttclid: String(b.ttclid || "").slice(0, 200), blocked: !!(cust && cust.blocked) };
   await putDoc(env, "orders", num, o);
   if (src !== "manuel") ctx.waitUntil(pushAll(env, orderPush(o)).catch(() => {}));
+  ctx.waitUntil(env.DB.prepare("SELECT id, data FROM docs WHERE col = 'abandons' AND json_extract(data, '$.phone') = ? AND updated > ?").bind(o.phone, Date.now() - 7 * 864e5).all().then(async ({ results }) => {
+    for (const r of results) { const a = JSON.parse(r.data); if (a.status === "converted") continue; await putDoc(env, "abandons", r.id, { ...a, status: "converted", orderNum: o.num, convertedAt: Date.now() }); }
+  }).catch(() => {}));
   ctx.waitUntil(serverEvents(env, req, o).catch(async e => { try { const cur = await getDoc(env, "orders", o.num); if (cur) await putDoc(env, "orders", o.num, { ...cur, capi: [["erreur", 0, String(e && e.message || e).slice(0, 300)]] }); } catch (_) {} }));
   return json({ num, total: o.total });
 }
@@ -554,7 +557,7 @@ async function landing(env, slug) {
 
 /* ---------------- Routeur ---------------- */
 // Formulaire intégrable sur une page externe : ces adresses répondent aux autres sites.
-const CORS_RE = /^\/api\/(product\/|communes|promo|orders$|v$)/;
+const CORS_RE = /^\/api\/(product\/|communes|promo|orders$|v$|abandon$)/;
 const CORSH = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type", "access-control-max-age": "86400" };
 export default {
   async fetch(req, env, ctx) {
@@ -570,6 +573,26 @@ export default {
 async function route(req, env, ctx) {
     const url = new URL(req.url), path = url.pathname, m = req.method;
     try {
+      // Paniers abandonnés : le formulaire envoie ce que le client a déjà rempli (dès que le téléphone est valide) s'il ne valide pas.
+      if (path === "/api/abandon" && m === "POST") {
+        await init(env);
+        let b = {}; try { b = JSON.parse(await req.text()); } catch (_) {}
+        const id = String(b.aid || "").replace(/[^a-z0-9]/gi, "").slice(0, 40), phone = normPhone(b.phone);
+        if (!id || !/^0[5-7]\d{8}$/.test(phone) || b.website) return new Response(null, { status: 204 });
+        const ordered = await env.DB.prepare("SELECT data FROM docs WHERE col = 'orders' AND json_extract(data, '$.phone') = ? AND updated > ? LIMIT 1").bind(phone, Date.now() - 6 * 3600e3).first();
+        if (ordered) return new Response(null, { status: 204 });
+        const p = await getDoc(env, "products", String(b.pid || "")); if (!p) return new Response(null, { status: 204 });
+        const cur = await getDoc(env, "abandons", id); if (cur && cur.status === "converted") return new Response(null, { status: 204 });
+        const srcA = String(b.source || "").slice(0, 80), ld = srcA.startsWith("landing:") ? await getDoc(env, "landings", srcA.slice(8)) : null, LP = ld && ld.pid === String(b.pid) ? landingPricing(ld) : null;
+        const offer = LP && LP.offers.length && +b.offer >= 0 ? LP.offers[+b.offer] || null : null, vs = (p.variants || []).filter(v => v && v.label), vi = Number.isInteger(+b.vi) ? +b.vi : -1;
+        const qty = offer ? +offer.qty : Math.min(50, Math.max(1, parseInt(b.qty, 10) || 1)), unit = (LP && LP.price) || (vi >= 0 && vs[vi] && +vs[vi].price) || +p.price;
+        const w = +b.wilayaCode || 0;
+        const a = { phone, name: String(b.name || "").trim().slice(0, 80), pid: String(b.pid), product: p.name, variant: vi >= 0 && vs[vi] ? vs[vi].label : "", offer: offer ? (offer.label || offer.qty + " pièce(s)") : "", qty, value: offer ? +offer.price : unit * qty,
+          wilayaCode: w, wilaya: w >= 1 && w <= 58 ? WN[w - 1] : "", commune: String(b.commune || "").slice(0, 80), shipType: b.shipType === "desk" ? "desk" : "home", source: srcA, pageUrl: String(b.pageUrl || "").slice(0, 300),
+          status: (cur && cur.status) || "new", note: (cur && cur.note) || "", created: (cur && cur.created) || Date.now(), seen: Date.now() };
+        await putDoc(env, "abandons", id, a);
+        return new Response(null, { status: 204 });
+      }
       // Visiteurs : chaque page vue envoie un petit signal (les robots et l'administrateur ne sont pas comptés).
       if (path === "/api/v" && m === "POST") {
         await init(env);

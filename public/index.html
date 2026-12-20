@@ -247,6 +247,7 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--cream)}tr.dim{opacity:.5
 .carx{margin-top:14px;border-top:1px solid var(--sand);padding-top:12px}.carx .row{justify-content:space-between;margin:6px 0;font-size:14px}
 .livec{display:inline-flex;align-items:center;gap:6px;margin-inline-start:10px;padding:2px 10px;border-radius:999px;background:#e1f4e8;color:#1f7a4d;font-weight:600;font-size:13px}.livec i{width:8px;height:8px;border-radius:50%;background:#1f9a5d;animation:lv 1.6s infinite}@keyframes lv{50%{opacity:.3}}@media(prefers-reduced-motion:reduce){.livec i{animation:none}}
 .cashb{margin-top:14px;border-top:1px solid var(--sand);padding-top:12px}.cashb summary{cursor:pointer;font-weight:600}
+.abl{display:grid;gap:10px}.abc{margin:0;padding:16px 18px}.abc a[href^="tel"]{font-weight:700;margin-inline-start:6px}a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .atop2{position:sticky;top:0;z-index:30;display:flex;gap:14px;align-items:center;padding:12px 28px;background:rgba(242,241,237,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--sand)}
 .gsearch{flex:1;max-width:560px}.gsearch input{padding:10px 16px;border-radius:999px;background:#fff;font-size:15px}
 .who{margin-left:auto}
@@ -390,7 +391,7 @@ S.assets={async upload(file){const b=await shrink(file);const r=await fetch("/ap
 async function loadPublic(){try{const d=await API.get("/api/public");S.config=d.site&&Object.keys(d.site).length?d.site:null;S.shipping=d.shipping;S.carrierDef=d.carrier||"";if(!S.canEdit){S.extras=d.extras||[];S.deals=d.deals||[]}if(!S.canEdit){S.products=d.products;S.pub=d.reviews}S.loaded=true;soon()}catch(_){S.loaded=true;soon()}}
 async function loadAdmin(){try{const d=await API.get("/api/admin/all");S.canEdit=true;const c=d.config||{};S.cfg=c;
   S.config=c.site&&Object.keys(c.site).length>1?c.site:S.config;S.shipping=(c.shipping||{}).rates||null;S.extras=(c.shipping||{}).extras||[];S.deals=(c.shipping||{}).deals||[];
-  S.products=d.products;S.promos=d.promos;S.pub=d.reviewsPublic;S.orders=d.orders;S.customers=d.customers;S.reviews=d.reviews;S.subs=d.subscribers;S.landings=d.landings;S.visits=d.visits||[];S.live=d.live||[];API.get("/api/admin/lastsync").then(x=>{S.lastSync=x}).catch(()=>{});soon();return true}
+  S.products=d.products;S.promos=d.promos;S.pub=d.reviewsPublic;S.orders=d.orders;S.customers=d.customers;S.reviews=d.reviews;S.subs=d.subscribers;S.landings=d.landings;S.abandons=d.abandons||[];S.visits=d.visits||[];S.live=d.live||[];API.get("/api/admin/lastsync").then(x=>{S.lastSync=x}).catch(()=>{});soon();return true}
   catch(e){if(e.status===401)S.canEdit=false;return false}}
 
 /* Pas de re-rendu pendant la saisie d'un formulaire */
@@ -565,6 +566,7 @@ const IC={
   form:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   box:'<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>',
   tag:'<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
+  cart:'<path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L20 8H6.2"/><circle cx="9.5" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/>',
   page:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   pct:'<path d="M5 19 19 5"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
@@ -576,13 +578,13 @@ const IC={
   ext:'<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   out:'<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10"/>'};
 const svgI=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
-const NAVG=[[null,[["accueil","Accueil","home"],["commandes","Commandes","box"],["produits","Produits","tag"],["landings","Landing pages","page"],["formulaire","Formulaire de commande","form"],["clients","Clients","user"]]],
+const NAVG=[[null,[["accueil","Accueil","home"],["commandes","Commandes","box"],["abandons","Paniers abandonnés","cart"],["produits","Produits","tag"],["landings","Landing pages","page"],["formulaire","Formulaire de commande","form"],["clients","Clients","user"]]],
   ["Marketing",[["promos","Codes promo","pct"],["pixels","Pixels","target"]]],
   ["Livraison",[["livraison","Tarifs et suppléments","truck"],["transporteurs","Transporteurs","link"]]],
   ["Boutique",[["avis","Avis clients","star"],["reglages","Réglages","gear"]]]];
 function admin(){const nNew=S.orders.filter(o=>confOf(o)==="pending").length,nRev=S.reviews.length;
-  const body={accueil:aHome,commandes:aOrders,produits:aProducts,landings:aLandings,formulaire:aForm,clients:aClients,promos:aPromos,livraison:aShip,transporteurs:aCarriers,pixels:aPixels,avis:aReviews,reglages:aSettings}[S.tab]||aHome;
-  const badge=k=>k==="commandes"&&nNew?`<em class="cnt2">${nNew}</em>`:k==="avis"&&nRev?`<em class="cnt2">${nRev}</em>`:"";
+  const body={accueil:aHome,commandes:aOrders,abandons:aAbandons,produits:aProducts,landings:aLandings,formulaire:aForm,clients:aClients,promos:aPromos,livraison:aShip,transporteurs:aCarriers,pixels:aPixels,avis:aReviews,reglages:aSettings}[S.tab]||aHome;
+  const nAb=(S.abandons||[]).filter(x=>(x.status||"new")==="new").length,badge=k=>k==="commandes"&&nNew?`<em class="cnt2">${nNew}</em>`:k==="abandons"&&nAb?`<em class="cnt2">${nAb}</em>`:k==="avis"&&nRev?`<em class="cnt2">${nRev}</em>`:"";
   return `<div class="ad"><aside class="snav ${S.navOpen?"open":""}" id="snav"><div class="brandbox"><b>${esc(cfg().brand)}</b><small>Tableau de bord</small></div>
   <nav>${NAVG.map(([g,items])=>`${g?`<div class="ngrp">${g}</div>`:""}${items.map(([k,l,i])=>`<button data-tab="${k}" class="${S.tab===k?"on":""}" ${S.tab===k?'aria-current="page"':""}>${svgI(i)}<span>${l}</span>${badge(k)}</button>`).join("")}`).join("")}</nav>
   <div class="sfoot">${!isApp()?`<button id="inst" class="sl inst">${svgI("ext")}<span>Installer l'application</span></button>`:""}<a href="/" target="_blank" rel="noopener" class="sl">${svgI("ext")}<span>Voir la boutique</span></a><button id="logout" class="sl">${svgI("out")}<span>Se déconnecter</span></button></div></aside>
@@ -618,7 +620,7 @@ function aHome(){const now=Date.now(),span=S.period==="all"?0:S.period==="0"?864
   const K=[["Visiteurs",vu,dlv(vu,vu0)],["Taux de conversion",cv==null?"—":(Math.round(cv*1000)/10).toString().replace(".",",")+" %",dlv(cv,cv0,1)],["Commandes",a.n,dl(a.n,b&&b.n)],["Chiffre d'affaires livré",fmt(a.rev),dl(a.rev,b&&b.rev)],["Taux de confirmation",pc(a.cr),dl(a.cr,b&&b.cr,1)],["Taux de livraison",pc(a.dr),dl(a.dr,b&&b.dr,1)],["Panier moyen",a.aov==null?"—":fmt(a.aov),dl(a.aov,b&&b.aov)]];
   const all=S.orders,pend=all.filter(o=>confOf(o)==="pending").length,cb=all.filter(o=>confOf(o)==="callback").length,tosend=all.filter(o=>confOf(o)==="confirmed"&&!o.carrier&&shipOf(o)==="none").length,
     inship=all.filter(o=>["created","shipped"].includes(shipOf(o))).length,low=S.products.filter(p=>{const s=stockOf(p);return s!==null&&s<=3});
-  const todo=[[pend,"commande(s) à confirmer par téléphone","c:pending"],[cb,"rappel(s) à faire","c:callback"],[tosend,"commande(s) confirmée(s) à envoyer au transporteur","send"],[S.reviews.length,"avis client à valider","t:avis"],[low.length,"produit(s) presque en rupture","t:produits"]].filter(x=>x[0]);
+  const todo=[[pend,"commande(s) à confirmer par téléphone","c:pending"],[cb,"rappel(s) à faire","c:callback"],[tosend,"commande(s) confirmée(s) à envoyer au transporteur","send"],[(S.abandons||[]).filter(x=>(x.status||"new")==="new").length,"panier(s) abandonné(s) à rappeler","t:abandons"],[S.reviews.length,"avis client à valider","t:avis"],[low.length,"produit(s) presque en rupture","t:produits"]].filter(x=>x[0]);
   const nd=S.period==="all"?60:S.period==="0"?14:Math.max(7,+S.period),days=[...Array(nd)].map((_,i)=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-nd+1+i);return d});
   const per=days.map(d=>{const l=all.filter(o=>dayKey(o.created)===dayKey(d));return [l.length,l.filter(o=>shipOf(o)==="delivered").length]}),mx=Math.max(1,...per.map(x=>x[0]));
   const fun=[...(vu&&fullV?[["Visiteurs",vu]]:[]),["Commandes reçues",a.n],["Confirmées",a.conf],["Envoyées au transporteur",a.sent],["Livrées",a.del]],f0=(vu&&fullV?vu:0)||a.n;
@@ -640,6 +642,25 @@ function bindHome(){clearInterval(S._lv);S._lv=setInterval(async()=>{if(S.tab!==
   $$("[data-goto]").forEach(b=>b.onclick=()=>{const g=b.dataset.goto;if(g.startsWith("t:")){S.tab=g.slice(2)}else{S.tab="commandes";S.osh="";S.opage="all";S.osrc="all";S.oq="";S.pg=0;
     if(g==="send"){S.oc="confirmed";S.osh="none"}else S.oc=g.slice(2)}go();scrollTo(0,0)})}
 
+
+/* ---------- Paniers abandonnés (formulaire commencé, téléphone saisi, commande non validée) ---------- */
+const ABST=[["new","À rappeler","#a8790f","#fff4d6"],["called","Rappelé","#2f6fb0","#e3eefb"],["converted","Commande passée","#1f7a4d","#e1f4e8"],["ignored","Ignoré","#5f6672","#eef0f3"]];
+const abWa=a=>{const n=String(a.phone).replace(/^0/,"213"),msg=`السلام عليكم ${a.name||""}، معك Kuvam Décoration. لاحظنا أنك بدأت طلب ${a.product}${a.offer?" ("+a.offer+")":""} ولم يكتمل. هل تريد أن نؤكد لك الطلب؟`;return `https://wa.me/${n}?text=${encodeURIComponent(msg)}`};
+function aAbandons(){const all=(S.abandons||[]).slice().sort((x,y)=>(y.seen||y.created)-(x.seen||x.created)),f=S.abf||"new";
+  const l=f==="all"?all:all.filter(a=>(a.status||"new")===f),d30=Date.now()-30*864e5,m=all.filter(a=>a.created>=d30),conv=m.filter(a=>a.status==="converted").length;
+  const lost=m.filter(a=>a.status!=="converted").reduce((s,a)=>s+(+a.value||0),0);
+  return `<div class="row"><div><h1>Paniers abandonnés</h1><p class="muted">Clients qui ont commencé le formulaire et saisi leur téléphone, sans valider la commande. Rappelez-les vite : c'est souvent une vente récupérée.</p></div></div>
+  <div class="kpis"><div class="kpi"><span>Abandons (30 jours)</span><b>${m.length}</b></div><div class="kpi"><span>Récupérés</span><b>${conv}</b>${m.length?`<em class="dl up">${Math.round(conv*100/m.length)} %</em>`:""}</div><div class="kpi"><span>À rappeler</span><b>${all.filter(a=>(a.status||"new")==="new").length}</b></div><div class="kpi"><span>Montant non récupéré (30 jours)</span><b>${fmt(lost)}</b></div></div>
+  <div class="chips" style="margin-bottom:12px">${[["new","À rappeler"],["called","Rappelé"],["converted","Commande passée"],["ignored","Ignoré"],["all","Tous"]].map(([k,t])=>`<button class="chip ${f===k?"on":""}" data-abf="${k}">${t} <small>${k==="all"?all.length:all.filter(a=>(a.status||"new")===k).length}</small></button>`).join("")}</div>
+  ${l.length?`<div class="abl">${l.map(a=>{const s=ABST.find(x=>x[0]===(a.status||"new"))||ABST[0];return `<div class="panel abc"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><b style="font-size:16px"><bdi>${esc(a.name||"Sans nom")}</bdi></b> <a href="tel:${esc(a.phone)}" dir="ltr">${esc(a.phone)}</a><br><span class="muted">${esc(a.product)}${a.variant?" – "+esc(a.variant):""}${a.offer?" · <bdi>"+esc(a.offer)+"</bdi>":""}${a.qty>1&&!a.offer?" ×"+a.qty:""} · <b>${fmt(a.value)}</b></span><br><small class="muted">${a.wilaya?esc(String(a.wilayaCode).padStart(2,"0")+" "+a.wilaya)+(a.commune?", "+esc(a.commune):"")+" · ":""}${esc(srcName(a.source||"site"))} · ${dlong(a.seen||a.created)}${a.orderNum?` · commande ${esc(a.orderNum)}`:""}</small></div>
+    <select class="psel" data-abs="${esc(a.id)}" style="color:${s[2]};background:${s[3]}" aria-label="Statut">${ABST.map(([k,t])=>`<option value="${k}" ${k===(a.status||"new")?"selected":""}>${t}</option>`).join("")}</select></div>
+    <div class="row" style="justify-content:flex-start;margin-top:10px;gap:8px"><a class="btn sm" href="tel:${esc(a.phone)}">Appeler</a><a class="btn ghost sm" href="${esc(abWa(a))}" target="_blank" rel="noopener">WhatsApp</a>${a.status!=="converted"?`<button class="ghost sm" data-abo="${esc(a.id)}">Créer la commande</button>`:""}<button class="ghost sm" data-abd="${esc(a.id)}">Supprimer</button></div></div>`}).join("")}</div>`:`<div class="panel"><p class="muted">${f==="new"?"Aucun client à rappeler pour le moment.":"Rien dans cette liste."}</p></div>`}`}
+function bindAbandons(){$$("[data-abf]").forEach(b=>b.onclick=()=>{S.abf=b.dataset.abf;go()});
+  $$("[data-abs]").forEach(s=>s.onchange=async()=>{const a=S.abandons.find(x=>x.id===s.dataset.abs);if(!a)return;const {id,...rest}=a;await API.send("PUT","/api/admin/doc/abandons/"+encodeURIComponent(a.id),{...rest,status:s.value,statusAt:Date.now()});await loadAdmin();go()});
+  $$("[data-abd]").forEach(b=>twice(b,async()=>{await API.send("DELETE","/api/admin/doc/abandons/"+encodeURIComponent(b.dataset.abd));await loadAdmin();go()}));
+  $$("[data-abo]").forEach(b=>b.onclick=()=>{const a=S.abandons.find(x=>x.id===b.dataset.abo);if(!a)return;S.tab="commandes";S.newO=true;go();
+    setTimeout(()=>{const sv=(id,v)=>{const e=$(id);if(e&&v!=null&&v!==""){e.value=v;e.dispatchEvent(new Event("change",{bubbles:true}))}};sv("n_p",a.pid);sv("n_q",a.qty);sv("n_sh",a.shipType);sv("n_fn",a.name);sv("n_ph",a.phone);sv("n_w",a.wilayaCode);
+      setTimeout(()=>{sv("n_cm",a.commune);const p=S.products.find(x=>x.id===a.pid);if(a.variant&&$("n_v")&&p){const i=vars(p).findIndex(v=>v.label===a.variant);if(i>=0)sv("n_v",i)}},900)},80)})}
 /* ---- Commandes : confirmation et livraison séparées ---- */
 const CONF=[["pending","En attente","#a8790f","#fff4d6"],["confirmed","Confirmé","#1f7a4d","#e1f4e8"],["callback","Rappel","#2f6fb0","#e3eefb"],["cancelled","Annulé","#c0392b","#fde6e3"]];
 const SHIP=[["none","Non défini","#5f6672","#eef0f3"],["created","Créé","#0f8576","#d9f5f0"],["shipped","En livraison","#3a62b0","#e3ebfb"],["delivered","Livré","#6447d1","#ebe6fd"],["returned","Retourné","#cf5f22","#fdebe0"]];
@@ -1087,6 +1108,7 @@ function bindAdmin(){$$("[data-tab]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.
   const put=(col,id,d)=>API.send("PUT",`/api/admin/doc/${col}/${encodeURIComponent(id)}`,d);
   if(T==="accueil")bindHome();
   if(T==="commandes")bindOrders();
+  if(T==="abandons")bindAbandons();
   if(T==="produits"){$("addP").onclick=()=>openP(null);$$("[data-edit]").forEach(b=>b.onclick=()=>openP(S.products.find(x=>x.id===b.dataset.edit)));bindEditor()}
   if(T==="landings")bindLanding();
   if(T==="formulaire")bindForm();
