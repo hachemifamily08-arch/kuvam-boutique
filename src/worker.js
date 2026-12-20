@@ -33,6 +33,7 @@ function init(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, type TEXT, body BLOB, created INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (day TEXT NOT NULL, page TEXT NOT NULL, src TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 0, uniq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, page, src))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS live (vid TEXT PRIMARY KEY, page TEXT, ts INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS live2 (vid TEXT PRIMARY KEY, page TEXT, ts INTEGER, start INTEGER, src TEXT, dev TEXT, depth INTEGER, form INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS steps (day TEXT NOT NULL, page TEXT NOT NULL, step TEXT NOT NULL, uniq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, page, step))")
   ]).catch(e => { ready = null; throw e; });
   return ready;
@@ -590,7 +591,7 @@ async function route(req, env, ctx) {
         const w = +b.wilayaCode || 0;
         const a = { phone, name: String(b.name || "").trim().slice(0, 80), pid: String(b.pid), product: p.name, variant: vi >= 0 && vs[vi] ? vs[vi].label : "", offer: offer ? (offer.label || offer.qty + " pièce(s)") : "", qty, value: offer ? +offer.price : unit * qty,
           wilayaCode: w, wilaya: w >= 1 && w <= 58 ? WN[w - 1] : "", commune: String(b.commune || "").slice(0, 80), shipType: b.shipType === "desk" ? "desk" : "home", source: srcA, pageUrl: String(b.pageUrl || "").slice(0, 300),
-          status: (cur && cur.status) || "new", note: (cur && cur.note) || "", created: (cur && cur.created) || Date.now(), seen: Date.now() };
+          vid: String(b.vid || "").replace(/[^a-z0-9]/gi, "").slice(0, 32), status: (cur && cur.status) || "new", note: (cur && cur.note) || "", created: (cur && cur.created) || Date.now(), seen: Date.now() };
         await putDoc(env, "abandons", id, a);
         return new Response(null, { status: 204 });
       }
@@ -603,9 +604,16 @@ async function route(req, env, ctx) {
         if (/bot|crawl|spider|facebookexternalhit|preview/i.test(req.headers.get("user-agent") || "")) return new Response(null, { status: 204 });
         const now = Date.now(), day = new Date(now + 3600e3).toISOString().slice(0, 10), st = [];
         // Étape du parcours dans la page (25 %, 50 %, 75 %, bas de page, formulaire vu, formulaire commencé) : une fois par visiteur et par jour.
-        if (b.st) { const step = String(b.st).replace(/[^a-z0-9_]/g, "").slice(0, 20); if (step) await env.DB.prepare("INSERT INTO steps (day, page, step, uniq) VALUES (?, ?, ?, 1) ON CONFLICT (day, page, step) DO UPDATE SET uniq = uniq + 1").bind(day, page, step).run(); return new Response(null, { status: 204 }); }
+        if (b.st) { const step = String(b.st).replace(/[^a-z0-9_]/g, "").slice(0, 20); if (step) await env.DB.prepare("INSERT INTO steps (day, page, step, uniq) VALUES (?, ?, ?, 1) ON CONFLICT (day, page, step) DO UPDATE SET uniq = uniq + 1").bind(day, page, step).run();
+          if (vid) { const dd = { d25: 25, d50: 50, d75: 75, bottom: 100 }[step] || 0; await env.DB.prepare("UPDATE live2 SET ts = ?, depth = MAX(depth, ?), form = MAX(form, ?) WHERE vid = ?").bind(now, dd, step === "form_start" ? 2 : step === "form_seen" ? 1 : 0, vid).run(); }
+          return new Response(null, { status: 204 }); }
         if (!b.hb) st.push(env.DB.prepare("INSERT INTO visits (day, page, src, views, uniq) VALUES (?, ?, ?, 1, ?) ON CONFLICT (day, page, src) DO UPDATE SET views = views + 1, uniq = uniq + excluded.uniq").bind(day, page, src, b.u ? 1 : 0));
         if (vid) st.push(env.DB.prepare("INSERT INTO live (vid, page, ts) VALUES (?, ?, ?) ON CONFLICT (vid) DO UPDATE SET page = excluded.page, ts = excluded.ts").bind(vid, page, now));
+        if (vid) {
+          const ua = req.headers.get("user-agent") || "", dev = (/iPhone|iPad/.test(ua) ? "iPhone" : /Android/.test(ua) ? ((ua.match(/;\s*([^;)]+?)\s+Build\//) || [])[1] || "Android") : /Windows/.test(ua) ? "PC Windows" : /Mac/.test(ua) ? "Mac" : "Autre").slice(0, 40) + (/FBAN|FBAV|FB_IAB/.test(ua) ? " · appli Facebook" : /Instagram/.test(ua) ? " · appli Instagram" : /TikTok|musical_ly/i.test(ua) ? " · appli TikTok" : "");
+          st.push(env.DB.prepare("INSERT INTO live2 (vid, page, ts, start, src, dev, depth, form) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (vid) DO UPDATE SET page = excluded.page, ts = excluded.ts, depth = MAX(live2.depth, excluded.depth), form = MAX(live2.form, excluded.form), src = CASE WHEN ? THEN live2.src ELSE excluded.src END, start = CASE WHEN live2.ts < ? THEN excluded.start ELSE live2.start END")
+            .bind(vid, page, now, now, src, dev, Math.min(100, Math.max(0, +b.d || 0)), b.f ? 1 : 0, b.hb ? 1 : 0, now - 30 * 60e3));
+        }
         if (st.length) await env.DB.batch(st);
         return new Response(null, { status: 204 });
       }
@@ -731,6 +739,11 @@ async function route(req, env, ctx) {
       if (path.startsWith("/api/admin/")) {
         if (!(await isAdmin(req, env))) return bad("Non connecté", 401);
         const parts = path.slice(11).split("/").map(decodeURIComponent);
+        if (parts[0] === "livelist" && m === "GET") {
+          const { results } = await env.DB.prepare("SELECT vid, page, ts, start, src, dev, depth, form FROM live2 WHERE ts > ? ORDER BY start DESC LIMIT 100").bind(Date.now() - 5 * 60e3).all();
+          const ab = results.length ? (await env.DB.prepare(`SELECT data FROM docs WHERE col = 'abandons' AND json_extract(data, '$.vid') IN (${results.map(() => "?").join(",")})`).bind(...results.map(r => r.vid)).all()).results.map(r => JSON.parse(r.data)) : [];
+          return json({ list: results.map(r => { const a = ab.find(x => x.vid === r.vid); return { ...r, vid: undefined, name: a ? a.name : "", phone: a ? a.phone : "", wilaya: a ? a.wilaya : "", ordered: a ? a.status === "converted" : false }; }) });
+        }
         if (parts[0] === "live" && m === "GET") return json({ live: (await env.DB.prepare("SELECT page, COUNT(*) AS n FROM live WHERE ts > ? GROUP BY page").bind(Date.now() - 5 * 60e3).all()).results });
         if (parts[0] === "push") {
           if (parts[1] === "key" && m === "GET") return json({ key: (await vapid(env)).pub, devices: (await listCol(env, "pushsubs")).map(x => ({ id: x.id, name: x.name, created: x.created })) });
@@ -823,6 +836,6 @@ async function route(req, env, ctx) {
     }
 }
 async function scheduledRun(event, env, ctx) {
-  ctx.waitUntil(init(env).then(() => env.DB.prepare("DELETE FROM live WHERE ts < ?").bind(Date.now() - 864e5).run()).catch(() => {}));
+  ctx.waitUntil(init(env).then(() => env.DB.batch([env.DB.prepare("DELETE FROM live WHERE ts < ?").bind(Date.now() - 864e5), env.DB.prepare("DELETE FROM live2 WHERE ts < ?").bind(Date.now() - 864e5)])).catch(() => {}));
     ctx.waitUntil(init(env).then(() => syncAll(env)));
 }

@@ -123,7 +123,7 @@
     var normPh = function (v) { var x = String(v || "").replace(/[\u0660-\u0669]/g, function (d) { return d.charCodeAt(0) - 1632; }).replace(/\D/g, "").replace(/^00213|^213/, "0"); if (/^[5-7]\d{8}$/.test(x)) x = "0" + x; return x; };
     var abSend = function (beacon) {
       if (done || preview) return; var ph = normPh(val("kv-ph")); if (!/^0[5-7]\d{8}$/.test(ph)) return;
-      var k = calc(), body = JSON.stringify({ aid: aid, pid: pid, source: source, name: val("kv-fn"), phone: ph, wilayaCode: k.w, commune: val("kv-cm"), shipType: k.sh, offer: oi, vi: vi, qty: k.q, pageUrl: location.href, website: val("kv-hp") });
+      var k = calc(), vid0 = ""; try { vid0 = localStorage.getItem("kv_vid") || ""; } catch (e) {} var body = JSON.stringify({ vid: vid0, aid: aid, pid: pid, source: source, name: val("kv-fn"), phone: ph, wilayaCode: k.w, commune: val("kv-cm"), shipType: k.sh, offer: oi, vi: vi, qty: k.q, pageUrl: location.href, website: val("kv-hp") });
       if (body === abLast) return; abLast = body;
       try { if (beacon && navigator.sendBeacon && navigator.sendBeacon(API + "/api/abandon", new Blob([body], { type: "text/plain" }))) return; } catch (e) {}
       fetch(API + "/api/abandon", { method: "POST", body: body, keepalive: true, headers: { "content-type": "text/plain" } }).catch(function () {});
