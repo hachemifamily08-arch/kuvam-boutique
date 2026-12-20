@@ -85,6 +85,7 @@
         send({ p: page, s: src, u: first ? 1 : 0, vid: vid });
         // Parcours dans la page : jusqu'où le visiteur descend, s'il voit le formulaire, s'il commence à le remplir.
         var stepDone = {}, step = function (k) { if (stepDone[k]) return; stepDone[k] = 1; var key = "kv_s_" + day + "_" + page + "_" + k; try { if (ls.getItem(key)) return; ls.setItem(key, "1"); } catch (e) {} send({ p: page, st: k, vid: vid }); };
+        window.kvStep = step;
         var depth = function () { var h = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) - innerHeight; if (h < 50) return; var r = (scrollY || pageYOffset) / h; if (r >= .25) step("d25"); if (r >= .5) step("d50"); if (r >= .75) step("d75"); if (r >= .95) step("bottom"); };
         addEventListener("scroll", function () { clearTimeout(window.__kvd); window.__kvd = setTimeout(depth, 200); }, { passive: true });
         var watchForm = function () { var f = document.getElementById("kuvam-form"); if (!f || !("IntersectionObserver" in window)) return; new IntersectionObserver(function (en) { if (en[0].isIntersecting) step("form_seen"); }, { threshold: .2 }).observe(f);

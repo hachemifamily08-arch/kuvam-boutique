@@ -591,7 +591,7 @@ async function route(req, env, ctx) {
         const w = +b.wilayaCode || 0;
         const a = { phone, name: String(b.name || "").trim().slice(0, 80), pid: String(b.pid), product: p.name, variant: vi >= 0 && vs[vi] ? vs[vi].label : "", offer: offer ? (offer.label || offer.qty + " pièce(s)") : "", qty, value: offer ? +offer.price : unit * qty,
           wilayaCode: w, wilaya: w >= 1 && w <= 58 ? WN[w - 1] : "", commune: String(b.commune || "").slice(0, 80), shipType: b.shipType === "desk" ? "desk" : "home", source: srcA, pageUrl: String(b.pageUrl || "").slice(0, 300),
-          vid: String(b.vid || "").replace(/[^a-z0-9]/gi, "").slice(0, 32), status: (cur && cur.status) || "new", note: (cur && cur.note) || "", created: (cur && cur.created) || Date.now(), seen: Date.now() };
+          vid: String(b.vid || "").replace(/[^a-z0-9]/gi, "").slice(0, 32), lastError: String(b.err || (cur && cur.lastError) || "").slice(0, 200), errorAt: b.err ? Date.now() : (cur && cur.errorAt) || 0, status: (cur && cur.status) || "new", note: (cur && cur.note) || "", created: (cur && cur.created) || Date.now(), seen: Date.now() };
         await putDoc(env, "abandons", id, a);
         return new Response(null, { status: 204 });
       }

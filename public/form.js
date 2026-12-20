@@ -33,7 +33,7 @@
     "#kuvam-form .kv-ship label{display:flex;align-items:center;gap:8px;margin:0;border:1px solid var(--kv-line);border-radius:12px;padding:11px 12px;font-weight:700;cursor:pointer}#kuvam-form .kv-ship input{width:auto;accent-color:var(--kv-accent)}#kuvam-form .kv-ship b{margin-inline-start:auto;white-space:nowrap}" +
     "#kuvam-form .kv-sum{margin-top:14px;border-top:1px solid var(--kv-line);padding-top:8px}#kuvam-form .kv-sum div{display:flex;justify-content:space-between;padding:3px 0}#kuvam-form .kv-tot{font-weight:800;font-size:19px}" +
     "#kuvam-form button[type=submit]{width:100%;margin-top:14px;border:0;border-radius:999px;padding:16px;font:inherit;font-weight:800;font-size:19px;background:var(--kv-accent);color:#fff;cursor:pointer}#kuvam-form button:disabled{opacity:.5}" +
-    "#kuvam-form .kv-err{color:#b4412a;font-weight:700;margin:10px 0 0}#kuvam-form .kv-note{font-size:14px;font-weight:600;background:#F2EEE6;border-radius:10px;padding:8px 12px;margin:6px 0}#kuvam-form .kv-deal{background:var(--kv-accent);color:#fff}#kuvam-form .kv-done{text-align:center}#kuvam-form .kv-hp{position:absolute;left:-9999px}" +
+    "#kuvam-form .kv-err{color:#b4412a;font-weight:700;margin:10px 0 0}#kuvam-form .kv-note{font-size:14px;font-weight:600;background:#F2EEE6;border-radius:10px;padding:8px 12px;margin:6px 0}#kuvam-form .kv-need .kv-off{border-color:#c0392b;box-shadow:0 0 0 2px rgba(192,57,43,.25)}#kuvam-form .kv-needt{color:#c0392b;font-weight:800;margin:6px 0}#kuvam-form .kv-deal{background:var(--kv-accent);color:#fff}#kuvam-form .kv-done{text-align:center}#kuvam-form .kv-hp{position:absolute;left:-9999px}" +
     "#kuvam-form[dir=rtl] input[type=tel]{direction:ltr;text-align:right}" +
     ".kv-stick{position:fixed;left:0;right:0;bottom:0;z-index:9999;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(255,255,255,.96);box-shadow:0 -6px 20px rgba(0,0,0,.12);transform:translateY(110%);transition:transform .25s}.kv-stick.show{transform:none}.kv-stick button::after{content:' \\00B7  ' attr(data-p)}.kv-stick button{display:block;width:100%;max-width:560px;margin:0 auto;border:0;border-radius:999px;padding:15px;font:800 18px system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;color:#fff;cursor:pointer}" +
     "@media(max-width:480px){#kuvam-form .kv-2{grid-template-columns:1fr}}";
@@ -117,13 +117,13 @@
     });
     box.querySelectorAll("[name=kv-sh]").forEach(function (r) { r.addEventListener("change", function () { drawCm(); calc(); }); });
     box.querySelectorAll("[data-v]").forEach(function (b) { b.onclick = function () { vi = +b.getAttribute("data-v"); showVar(); }; });
-    box.querySelectorAll("[data-o]").forEach(function (b) { b.onclick = function () { oi = +b.getAttribute("data-o"); showVar(); }; });
+    box.querySelectorAll("[data-o]").forEach(function (b) { b.onclick = function () { oi = +b.getAttribute("data-o"); var o2 = box.querySelector(".kv-offs"), h2 = box.querySelector(".kv-needt"); if (o2) o2.classList.remove("kv-need"); if (h2) h2.remove(); showVar(); }; });
     // Panier abandonne : des que le telephone est valide, on garde ce que le client a rempli (s'il ne valide pas, il apparait dans le tableau de bord).
-    var aid = Math.random().toString(36).slice(2) + Date.now().toString(36), abT = 0, abLast = "", done = false;
+    var aid = Math.random().toString(36).slice(2) + Date.now().toString(36), abT = 0, abLast = "", done = false, abErr = "";
     var normPh = function (v) { var x = String(v || "").replace(/[\u0660-\u0669]/g, function (d) { return d.charCodeAt(0) - 1632; }).replace(/\D/g, "").replace(/^00213|^213/, "0"); if (/^[5-7]\d{8}$/.test(x)) x = "0" + x; return x; };
     var abSend = function (beacon) {
       if (done || preview) return; var ph = normPh(val("kv-ph")); if (!/^0[5-7]\d{8}$/.test(ph)) return;
-      var k = calc(), vid0 = ""; try { vid0 = localStorage.getItem("kv_vid") || ""; } catch (e) {} var body = JSON.stringify({ vid: vid0, aid: aid, pid: pid, source: source, name: val("kv-fn"), phone: ph, wilayaCode: k.w, commune: val("kv-cm"), shipType: k.sh, offer: oi, vi: vi, qty: k.q, pageUrl: location.href, website: val("kv-hp") });
+      var k = calc(), vid0 = ""; try { vid0 = localStorage.getItem("kv_vid") || ""; } catch (e) {} var body = JSON.stringify({ err: abErr, vid: vid0, aid: aid, pid: pid, source: source, name: val("kv-fn"), phone: ph, wilayaCode: k.w, commune: val("kv-cm"), shipType: k.sh, offer: oi, vi: vi, qty: k.q, pageUrl: location.href, website: val("kv-hp") });
       if (body === abLast) return; abLast = body;
       try { if (beacon && navigator.sendBeacon && navigator.sendBeacon(API + "/api/abandon", new Blob([body], { type: "text/plain" }))) return; } catch (e) {}
       fetch(API + "/api/abandon", { method: "POST", body: body, keepalive: true, headers: { "content-type": "text/plain" } }).catch(function () {});
@@ -139,22 +139,24 @@
     });
     var label0 = $("kv-go").textContent;
     box.querySelector("form").addEventListener("submit", function (e) {
-      e.preventDefault(); var k = calc(), err = function (m) { $("kv-err").textContent = m; };
+      e.preventDefault(); var k = calc(), lastErr = "", err = function (m, code) { $("kv-err").textContent = m; lastErr = code || "autre"; logTry(code || "autre", m); };
+      var logTry = function (code, msg) { try { if (window.kvStep) kvStep(code ? "err_" + code : "try"); } catch (e) {} if (code) { abErr = code + " : " + (msg || ""); abLast = ""; abSend(true); } };
+      logTry("");
       var ph = val("kv-ph").replace(/[\u0660-\u0669]/g, function (d) { return d.charCodeAt(0) - 1632; }).replace(/[\u06f0-\u06f9]/g, function (d) { return d.charCodeAt(0) - 1776; }).replace(/\D/g, "").replace(/^00213|^213/, "0");
       if (/^[5-7]\d{8}$/.test(ph)) ph = "0" + ph;
-      if (offers.length && oi < 0) { var ofs = box.querySelector(".kv-offs"); if (ofs) ofs.scrollIntoView({ behavior: "smooth", block: "center" }); return err(T.pickModel); }
-      if (!val("kv-fn")) return err(T.eName);
-      if (!/^0[5-7]\d{8}$/.test(ph)) return err(T.ePhone);
-      if (!k.w) return err(T.eW);
-      if (needC && !val("kv-cm")) return err(T.eC);
-      if (k.sh === "home" && addr === "req" && !val("kv-ad")) return err(T.eA);
+      if (offers.length && oi < 0) { var ofs = box.querySelector(".kv-offs"); if (ofs) { ofs.classList.add("kv-need"); var hint = box.querySelector(".kv-needt"); if (!hint) { hint = document.createElement("p"); hint.className = "kv-needt"; ofs.parentNode.insertBefore(hint, ofs); } hint.textContent = T.pickModel; ofs.scrollIntoView({ behavior: "smooth", block: "center" }); } return err(T.pickModel, "modele"); }
+      if (!val("kv-fn")) return err(T.eName, "nom");
+      if (!/^0[5-7]\d{8}$/.test(ph)) return err(T.ePhone, "telephone");
+      if (!k.w) return err(T.eW, "wilaya");
+      if (needC && !val("kv-cm")) return err(T.eC, "commune");
+      if (k.sh === "home" && addr === "req" && !val("kv-ad")) return err(T.eA, "adresse");
       err(""); if (preview) return err(T.prev);
       var b = $("kv-go"); b.disabled = true; b.textContent = T.sending;
       var clk = window.kvClick ? kvClick() : {};
       fetch(API + "/api/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pid: pid, vi: vi, qty: k.q, offer: oi, name: val("kv-fn"), phone: ph, wilayaCode: k.w, commune: val("kv-cm"), address: val("kv-ad"), remark: val("kv-rm"), shipType: k.sh, promo: promo ? promo.code : "", source: source, pageUrl: location.href, fbclid: clk.fbclid, ttclid: clk.ttclid, utm: clk.utm, website: val("kv-hp") }) })
         .then(function (r) { return r.json().then(function (d) { return [r.ok, d]; }); })
         .then(function (x) {
-          if (!x[0]) { b.disabled = false; b.textContent = label0; return err(x[1].error || T.eNet); }
+          if (!x[0]) { b.disabled = false; b.textContent = label0; return err(x[1].error || T.eNet, "serveur"); }
           done = true; clearTimeout(abT);
           var TH = LP.thanks;
           if (TH && TH.mode === "page" && slug) { location.href = API + "/merci/" + encodeURIComponent(slug) + "?n=" + encodeURIComponent(x[1].num); return; }
@@ -165,7 +167,7 @@
           var stk = document.querySelector(".kv-stick"); if (stk) stk.remove();
           box.innerHTML = '<div class="kv-done"><div style="font-size:48px;color:var(--kv-accent)">\u2713</div><h3>' + esc(T.doneT) + '</h3><p>' + esc(T.num) + ' : <b dir="ltr">' + esc(x[1].num) + '</b></p><p>' + (F.thanks ? esc(F.thanks) : esc(T.thanks)) + '<br>' + esc(T.toPay) + ' : <b>' + fmt(x[1].total) + '</b></p>' + (wa ? '<p><a href="' + esc(wa) + '" target="_blank" rel="noopener">' + esc(T.wa) + '</a></p>' : "") + '</div>';
           box.scrollIntoView({ behavior: "smooth", block: "center" });
-        }).catch(function () { b.disabled = false; b.textContent = label0; err(T.eNet); });
+        }).catch(function () { b.disabled = false; b.textContent = label0; err(T.eNet, "reseau"); });
     });
     // Les offres affichees dans la page (cartes "1 piece", "2 pieces"...) choisissent l'offre du formulaire : un clic sur une carte qui contient le prix d'une offre la selectionne.
     if (offers.length) document.addEventListener("click", function (e) {
