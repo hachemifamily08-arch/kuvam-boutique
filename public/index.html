@@ -246,6 +246,7 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--cream)}tr.dim{opacity:.5
 .wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:2px 10px;max-height:240px;overflow:auto;border:1px solid var(--sand);border-radius:12px;padding:8px 12px;background:#fff}.wgrid .ck{margin:2px 0;font-size:13.5px}
 .carx{margin-top:14px;border-top:1px solid var(--sand);padding-top:12px}.carx .row{justify-content:space-between;margin:6px 0;font-size:14px}
 .livec{display:inline-flex;align-items:center;gap:6px;margin-inline-start:10px;padding:2px 10px;border-radius:999px;background:#e1f4e8;color:#1f7a4d;font-weight:600;font-size:13px}.livec i{width:8px;height:8px;border-radius:50%;background:#1f9a5d;animation:lv 1.6s infinite}@keyframes lv{50%{opacity:.3}}@media(prefers-reduced-motion:reduce){.livec i{animation:none}}
+.cashb{margin-top:14px;border-top:1px solid var(--sand);padding-top:12px}.cashb summary{cursor:pointer;font-weight:600}
 .atop2{position:sticky;top:0;z-index:30;display:flex;gap:14px;align-items:center;padding:12px 28px;background:rgba(242,241,237,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--sand)}
 .gsearch{flex:1;max-width:560px}.gsearch input{padding:10px 16px;border-radius:999px;background:#fff;font-size:15px}
 .who{margin-left:auto}
@@ -1042,6 +1043,13 @@ function aReviews(){const row=(r,pub)=>`<tr><td>${esc(pname(r.pid))}</td><td>${e
   return `<h1>Avis clients</h1><div class="panel" style="margin-top:14px"><h3>En attente de validation (${S.reviews.length})</h3>${t(S.reviews,false)}</div><div class="panel"><h3>Publiés sur la boutique (${S.pub.length})</h3>${t(S.pub,true)}</div>`}
 
 
+
+/* ---------- Son de caisse à chaque vente (tableau de bord ouvert) ---------- */
+const kvSound={a:null,ok:false,on(){try{return localStorage.getItem("kv_cash")!=="0"}catch(_){return true}},
+  init(){if(this.a)return;this.a=new Audio("/caisse.mp3");this.a.preload="auto";const un=()=>{if(this.ok)return;const v=this.a.volume;this.a.volume=0;this.a.play().then(()=>{this.a.pause();this.a.currentTime=0;this.a.volume=v;this.ok=true}).catch(()=>{this.a.volume=v})};["click","touchstart","keydown"].forEach(e=>document.addEventListener(e,un,{once:true,passive:true}))},
+  play(force){if(!force&&!this.on())return;this.init();try{this.a.currentTime=0;this.a.play().catch(()=>{})}catch(_){}}};
+if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",async e=>{const d=e.data||{};if(d.type!=="kv-order")return;kvSound.play();if(d.tag&&d.tag!=="test"&&S.canEdit){try{await loadAdmin();if(!S.hold)go()}catch(_){}}});
+kvSound.init();
 /* ---------- Notifications de nouvelle commande sur cet appareil ---------- */
 const pushOK=()=>"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
 const isIOS=()=>/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
@@ -1053,8 +1061,12 @@ async function pushOn(){const k=await API.get("/api/admin/push/key");const perm=
   await API.send("POST","/api/admin/push/subscribe",{...sub.toJSON(),name:devName()})}
 async function pushOff(){const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub){await API.send("POST","/api/admin/push/remove",{endpoint:sub.endpoint});await sub.unsubscribe()}}
 const PUSHMSG={on:"Activées sur cet appareil : vous êtes prévenu à chaque nouvelle commande.",off:"Pas encore activées sur cet appareil.",denied:"Bloquées sur cet appareil. Autorisez les notifications pour kuvam-decoration.com dans les réglages du navigateur ou du téléphone, puis revenez ici.",ios:"Sur iPhone, installez d'abord l'application (Partager › Sur l'écran d'accueil), ouvrez-la, puis activez ici.",nosupport:"Ce navigateur ne gère pas les notifications. Utilisez Chrome sur Android ou ordinateur."};
-function pushPanel(){return `<div class="panel" id="pushp"><div class="row"><div><h3 style="margin:0">Notifications de nouvelle commande</h3><p class="muted" id="pushs" style="margin:4px 0 0">Vérification…</p></div><div class="row" id="pushb"></div></div><div id="pushd" style="margin-top:10px"></div><span class="msg" id="pushm"></span></div>`}
-async function bindPush(){const st=await pushState(),b=$("pushb");if(!b)return;$("pushs").textContent=PUSHMSG[st];
+function pushPanel(){return `<div class="panel" id="pushp"><div class="row"><div><h3 style="margin:0">Notifications de nouvelle commande</h3><p class="muted" id="pushs" style="margin:4px 0 0">Vérification…</p></div><div class="row" id="pushb"></div></div><div id="pushd" style="margin-top:10px"></div>
+  <div class="cashb"><div class="row" style="justify-content:space-between"><label class="ck" style="margin:0"><input type="checkbox" id="cash_on" ${kvSound.on()?"checked":""}> Son de caisse à chaque vente quand le tableau de bord est ouvert</label><button type="button" class="ghost sm" id="cash_play">Écouter le son</button></div>
+  <details style="margin-top:8px"><summary>Avoir le son de caisse aussi quand l'application est fermée (Android)</summary><ol class="muted" style="margin:8px 0 0;padding-left:20px;line-height:1.6"><li><a href="/caisse.mp3" download="caisse-kuvam.mp3">Téléchargez le son de caisse</a> sur ce téléphone.</li><li>Ouvrez Réglages du téléphone › Applications › <b>Chrome</b> (ou Kuvam) › Notifications.</li><li>Choisissez la catégorie qui contient <b>kuvam-decoration.com</b> (« Sites » ou le nom de l'application) › <b>Son</b>.</li><li>Choisissez « caisse-kuvam » dans la liste (ou « Ajouter » / « Depuis le stockage » et sélectionnez le fichier téléchargé).</li></ol><p class="muted" style="margin:6px 0 0">Le site ne peut pas changer lui-même le son des notifications du téléphone : c'est un réglage d'Android. Sur iPhone, le son des notifications ne peut pas être changé.</p></details></div>
+  <span class="msg" id="pushm"></span></div>`}
+async function bindPush(){if($("cash_on")){$("cash_on").onchange=()=>{try{localStorage.setItem("kv_cash",$("cash_on").checked?"1":"0")}catch(_){}};$("cash_play").onclick=()=>kvSound.play(true)}
+  const st=await pushState(),b=$("pushb");if(!b)return;$("pushs").textContent=PUSHMSG[st];
   b.innerHTML=st==="on"?`<button class="ghost sm" id="push_t">Envoyer un test</button><button class="ghost sm" id="push_off">Désactiver ici</button>`:st==="off"?`<button class="sm" id="push_on">Activer sur cet appareil</button>`:"";
   if($("push_on"))$("push_on").onclick=async()=>{$("push_on").disabled=true;try{await pushOn();flash($("pushm"),"Activé");await API.send("POST","/api/admin/push/test");bindPush()}catch(e){flash($("pushm"),e.message);$("push_on").disabled=false}};
   if($("push_off"))$("push_off").onclick=async()=>{try{await pushOff();flash($("pushm"),"Désactivé sur cet appareil");bindPush()}catch(e){flash($("pushm"),e.message)}};
