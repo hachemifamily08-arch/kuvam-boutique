@@ -32,7 +32,8 @@ function init(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS docs (col TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (col, id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, type TEXT, body BLOB, created INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (day TEXT NOT NULL, page TEXT NOT NULL, src TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 0, uniq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, page, src))"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS live (vid TEXT PRIMARY KEY, page TEXT, ts INTEGER)")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS live (vid TEXT PRIMARY KEY, page TEXT, ts INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS steps (day TEXT NOT NULL, page TEXT NOT NULL, step TEXT NOT NULL, uniq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, page, step))")
   ]).catch(e => { ready = null; throw e; });
   return ready;
 }
@@ -601,6 +602,8 @@ async function route(req, env, ctx) {
         const page = String(b.p || "site").slice(0, 80), vid = String(b.vid || "").replace(/[^a-z0-9]/gi, "").slice(0, 32), src = String(b.s || "direct").replace(/[^a-z0-9_.-]/gi, "").toLowerCase().slice(0, 30) || "direct";
         if (/bot|crawl|spider|facebookexternalhit|preview/i.test(req.headers.get("user-agent") || "")) return new Response(null, { status: 204 });
         const now = Date.now(), day = new Date(now + 3600e3).toISOString().slice(0, 10), st = [];
+        // Étape du parcours dans la page (25 %, 50 %, 75 %, bas de page, formulaire vu, formulaire commencé) : une fois par visiteur et par jour.
+        if (b.st) { const step = String(b.st).replace(/[^a-z0-9_]/g, "").slice(0, 20); if (step) await env.DB.prepare("INSERT INTO steps (day, page, step, uniq) VALUES (?, ?, ?, 1) ON CONFLICT (day, page, step) DO UPDATE SET uniq = uniq + 1").bind(day, page, step).run(); return new Response(null, { status: 204 }); }
         if (!b.hb) st.push(env.DB.prepare("INSERT INTO visits (day, page, src, views, uniq) VALUES (?, ?, ?, 1, ?) ON CONFLICT (day, page, src) DO UPDATE SET views = views + 1, uniq = uniq + excluded.uniq").bind(day, page, src, b.u ? 1 : 0));
         if (vid) st.push(env.DB.prepare("INSERT INTO live (vid, page, ts) VALUES (?, ?, ?) ON CONFLICT (vid) DO UPDATE SET page = excluded.page, ts = excluded.ts").bind(vid, page, now));
         if (st.length) await env.DB.batch(st);
@@ -747,6 +750,7 @@ async function route(req, env, ctx) {
           const since = new Date(Date.now() + 3600e3 - 400 * 864e5).toISOString().slice(0, 10);
           out.visits = (await env.DB.prepare("SELECT day, page, src, views, uniq FROM visits WHERE day >= ?").bind(since).all()).results;
           out.live = (await env.DB.prepare("SELECT page, COUNT(*) AS n FROM live WHERE ts > ? GROUP BY page").bind(Date.now() - 5 * 60e3).all()).results;
+          out.steps = (await env.DB.prepare("SELECT day, page, step, uniq FROM steps WHERE day >= ?").bind(since).all()).results;
           out.carrierNames = Object.fromEntries(Object.entries(CARRIERS).map(([k, v]) => [k, v.name]));
           return json(out);
         }

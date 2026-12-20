@@ -391,7 +391,7 @@ S.assets={async upload(file){const b=await shrink(file);const r=await fetch("/ap
 async function loadPublic(){try{const d=await API.get("/api/public");S.config=d.site&&Object.keys(d.site).length?d.site:null;S.shipping=d.shipping;S.carrierDef=d.carrier||"";if(!S.canEdit){S.extras=d.extras||[];S.deals=d.deals||[]}if(!S.canEdit){S.products=d.products;S.pub=d.reviews}S.loaded=true;soon()}catch(_){S.loaded=true;soon()}}
 async function loadAdmin(){try{const d=await API.get("/api/admin/all");S.canEdit=true;const c=d.config||{};S.cfg=c;
   S.config=c.site&&Object.keys(c.site).length>1?c.site:S.config;S.shipping=(c.shipping||{}).rates||null;S.extras=(c.shipping||{}).extras||[];S.deals=(c.shipping||{}).deals||[];
-  S.products=d.products;S.promos=d.promos;S.pub=d.reviewsPublic;S.orders=d.orders;S.customers=d.customers;S.reviews=d.reviews;S.subs=d.subscribers;S.landings=d.landings;S.abandons=d.abandons||[];S.visits=d.visits||[];S.live=d.live||[];API.get("/api/admin/lastsync").then(x=>{S.lastSync=x}).catch(()=>{});soon();return true}
+  S.products=d.products;S.promos=d.promos;S.pub=d.reviewsPublic;S.orders=d.orders;S.customers=d.customers;S.reviews=d.reviews;S.subs=d.subscribers;S.landings=d.landings;S.abandons=d.abandons||[];S.visits=d.visits||[];S.steps=d.steps||[];S.live=d.live||[];API.get("/api/admin/lastsync").then(x=>{S.lastSync=x}).catch(()=>{});soon();return true}
   catch(e){if(e.status===401)S.canEdit=false;return false}}
 
 /* Pas de re-rendu pendant la saisie d'un formulaire */
@@ -609,6 +609,15 @@ function visPeriod(prev){const now=Date.now();if(S.period==="all")return prev?nu
 const vsum=(l,f)=>(l||[]).reduce((a,v)=>a+(+v[f]||0),0);
 const SRCN={facebook:"Facebook",instagram:"Instagram",tiktok:"TikTok",snapchat:"Snapchat",google:"Google",youtube:"YouTube",direct:"Direct",autre:"Autres sites"};
 const liveN=()=>(S.live||[]).reduce((a,x)=>a+(+x.n||0),0);
+
+/* Parcours des visiteurs dans chaque landing page (jusqu'où ils descendent, formulaire vu, commencé, commande). */
+function journey(pStart,os){const st=(S.steps||[]).filter(x=>x.day>=pStart&&String(x.page).startsWith("landing:"));if(!st.length)return `<div class="panel"><h3>Parcours dans les landing pages</h3><p class="muted">Le suivi du défilement a commencé : les chiffres s'afficheront dès les prochains visiteurs.</p></div>`;
+  const s0=st.reduce((m,x)=>!m||x.day<m?x.day:m,""),pages=[...new Set(st.map(x=>x.page))];
+  return pages.map(pg=>{const g=k=>st.filter(x=>x.page===pg&&x.step===k).reduce((a,x)=>a+x.uniq,0),vis=(S.visits||[]).filter(v=>v.page===pg&&v.day>=s0&&v.day>=pStart).reduce((a,v)=>a+v.uniq,0),ord=os.filter(o=>o.source===pg&&dzDay(o.created)>=s0).length;
+    const rows=[["Arrivés sur la page",vis],["Ont descendu au quart de la page",g("d25")],["À la moitié",g("d50")],["Aux trois quarts",g("d75")],["Ont vu le formulaire",g("form_seen")],["Ont commencé à remplir",g("form_start")],["Jusqu'en bas de la page",g("bottom")],["Ont commandé",ord]];
+    const base=vis||1,left=vis-g("form_seen");
+    return `<div class="panel"><h3>Parcours dans ${esc(srcName(pg))}</h3><p class="muted" style="margin:-4px 0 10px">Depuis le ${new Date(s0+"T12:00:00").toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}. ${vis?`<b>${Math.max(0,left)}</b> visiteur(s) (${Math.round(Math.max(0,left)*100/base)} %) sont partis avant de voir le formulaire.`:""}</p>
+      ${rows.map(([l,n])=>`<div class="fun"><div class="row"><span>${l}</span><b>${n} <small class="muted">${vis?(Math.round(n*1000/base)/10).toString().replace(".",",")+" %":""}</small></b></div><div class="fb"><i style="width:${Math.min(100,n*100/base)}%"></i></div></div>`).join("")}</div>`}).join("")}
 function aHome(){const now=Date.now(),span=S.period==="all"?0:S.period==="0"?864e5:(+S.period)*864e5;
   const os=S.orders.filter(inPeriod),prev=span?S.orders.filter(o=>S.period==="0"?dayKey(o.created)===dayKey(now-864e5):(o.created>=now-2*span&&o.created<now-span)):null;
   const a=metrics(os),b=prev?metrics(prev):null;
@@ -637,6 +646,7 @@ function aHome(){const now=Date.now(),span=S.period==="all"?0:S.period==="0"?864
     <div class="panel"><h3>Du clic à la livraison</h3>${fun.map(([l,n],i)=>`<div class="fun"><div class="row"><span>${l}</span><b>${n}${i&&f0?` <small class="muted">${(Math.round(n*1000/f0)/10).toString().replace(".",",")} %</small>`:""}</b></div><div class="fb"><i style="width:${f0?n*100/f0:0}%"></i></div></div>`).join("")}
     ${a.ret?`<p class="muted" style="margin-top:10px">${a.ret} colis retourné(s) sur la période.</p>`:""}</div></div>
   <div class="panel"><h3>Performance par page de vente</h3>${pages.length?`<div class="scroll"><table><thead><tr><th>Page</th><th>Visiteurs</th><th>Commandes</th><th>Conversion</th><th>Confirmation</th><th>Livraison</th><th>CA livré</th></tr></thead><tbody>${pages.map(([s,m,v,nv])=>`<tr><td><b>${esc(srcName(s))}</b></td><td>${v||"—"}</td><td>${m.n}</td><td>${v?(Math.round(nv*1000/v)/10).toString().replace(".",",")+" %":"—"}</td><td>${pc(m.cr)}</td><td>${pc(m.dr)}</td><td>${fmt(m.rev)}</td></tr>`).join("")}</tbody></table></div>`:`<p class="muted">Pas encore de commandes sur cette période.</p>`}</div>
+  ${journey(pStart,os)}
   <div class="side3"><div class="panel"><h3>Produits les plus commandés</h3>${hbars(agg(os,o=>o.product,o=>+o.qty||1))}</div><div class="panel"><h3>Wilayas</h3>${hbars(agg(os,o=>o.wilaya,()=>1))}</div><div class="panel"><h3>Sources des commandes</h3>${hbars(agg(os,o=>CHN[chan(o)]||chan(o),()=>1))}</div><div class="panel"><h3>Sources des visiteurs</h3>${Object.keys(vsrc).length?hbars(Object.entries(vsrc).sort((x,y)=>y[1]-x[1])):`<p class="muted">Les visites s'afficheront ici dès les premiers visiteurs.</p>`}</div></div>`}
 function bindHome(){clearInterval(S._lv);S._lv=setInterval(async()=>{if(S.tab!=="accueil"&&S.tab)return clearInterval(S._lv);try{const r=await API.get("/api/admin/live");S.live=r.live;const e=$("livec");if(e)e.innerHTML=`<i></i>${liveN()} visiteur(s) en ce moment`}catch(_){}},60000);$$("[data-per]").forEach(b=>b.onclick=()=>{S.period=b.dataset.per;go()});
   $$("[data-goto]").forEach(b=>b.onclick=()=>{const g=b.dataset.goto;if(g.startsWith("t:")){S.tab=g.slice(2)}else{S.tab="commandes";S.osh="";S.opage="all";S.osrc="all";S.oq="";S.pg=0;
