@@ -644,6 +644,9 @@ async function route(req, env, ctx) {
         return (await landing(env, slug)) || new Response("Page introuvable", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
       }
       if (path.startsWith("/img/") && m === "GET") {
+        // Photos et sons : gardés dans le cache de Cloudflare pour ne pas relire la base à chaque visiteur.
+        const ck = new Request(url.origin + path), cache = typeof caches !== "undefined" ? caches.default : null;
+        if (cache && !req.headers.get("Range")) { const hit = await cache.match(ck); if (hit) return hit; }
         await init(env);
         const f = await env.DB.prepare("SELECT type, body FROM files WHERE id = ?").bind(path.slice(5)).first();
         if (!f) return new Response("Image introuvable", { status: 404 });
@@ -655,7 +658,9 @@ async function route(req, env, ctx) {
           if (a >= body.length || a > z) return new Response(null, { status: 416, headers: { "content-range": `bytes */${body.length}` } });
           return new Response(body.slice(a, z + 1), { status: 206, headers: { ...hd, "content-range": `bytes ${a}-${z}/${body.length}` } });
         }
-        return new Response(body, { headers: hd });
+        const full = new Response(body, { headers: hd });
+        if (cache && ctx && ctx.waitUntil) ctx.waitUntil(cache.put(ck, full.clone()).catch(() => {}));
+        return full;
       }
       if (!path.startsWith("/api/")) return env.ASSETS.fetch(req);
       await init(env);

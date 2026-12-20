@@ -91,7 +91,7 @@
         var watchForm = function () { var f = document.getElementById("kuvam-form"); if (!f || !("IntersectionObserver" in window)) return; new IntersectionObserver(function (en) { if (en[0].isIntersecting) step("form_seen"); }, { threshold: .2 }).observe(f);
           f.addEventListener("input", function () { step("form_start"); }, true); f.addEventListener("change", function () { step("form_start"); }, true); f.addEventListener("click", function (e) { if (e.target.closest && e.target.closest(".kv-off,.kv-opt")) step("form_start"); }, true); };
         if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watchForm); else watchForm();
-        var beats = 0, hb = setInterval(function () { if (++beats > 30) return clearInterval(hb); if (document.visibilityState === "visible") send({ p: page, vid: vid, hb: 1, s: src }); }, 60000);
+        var beats = 0, hb = setInterval(function () { if (++beats > 10) return clearInterval(hb); if (document.visibilityState === "visible") send({ p: page, vid: vid, hb: 1, s: src }); }, 120000);
       }
     }
   } catch (e) {}
