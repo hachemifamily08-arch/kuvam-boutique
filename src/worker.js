@@ -421,12 +421,12 @@ async function createOrder(req, env, ctx) {
   if (dup) { const d = JSON.parse(dup.data); return json({ num: d.num, total: d.total, duplicate: true }); }
   const mx = await env.DB.prepare("SELECT MAX(CAST(json_extract(data, '$.n') AS INTEGER)) AS m FROM docs WHERE col = 'orders'").first();
   const utm = String(b.utm || "").toLowerCase();
-  const channel = admin && b.channel === "manuel" ? "manuel" : /insta|^ig/.test(utm) ? "instagram" : /face|^fb|meta/.test(utm) ? "facebook" : /tiktok|^tt/.test(utm) ? "tiktok" : /snap/.test(utm) ? "snapchat" : /google|^gads/.test(utm) ? "google" : b.fbclid ? "facebook" : b.ttclid ? "tiktok" : b.gclid ? "google" : "direct";
+  const channel = admin && b.channel === "manuel" ? "manuel" : admin && b.channel === "rappel" ? "rappel" : /insta|^ig/.test(utm) ? "instagram" : /face|^fb|meta/.test(utm) ? "facebook" : /tiktok|^tt/.test(utm) ? "tiktok" : /snap/.test(utm) ? "snapchat" : /google|^gads/.test(utm) ? "google" : b.fbclid ? "facebook" : b.ttclid ? "tiktok" : b.gclid ? "google" : "direct";
   const t = Date.now(), num = "KV" + t.toString(36).toUpperCase().slice(-6) + Math.random().toString(36).slice(2, 4).toUpperCase();
   const cust = await getDoc(env, "customers", phone);
   const o = { num, n: ((mx && mx.m) || 0) + 1, channel, conf: "pending", ship: "none", created: t, status: "new", pid: p.id || b.pid, product: p.name, variant: vi >= 0 ? vs[vi].label : "", vi, qty, unit, subtotal: sub, discount: disc, promo, shipping: ship, shipExtra: freeShip ? 0 : shipExtra, carrierPref: cpref, shipDeal: deal.label && deal.ship < base0 ? deal.label : "", shipType, total: sub - disc + ship, name, phone, wilayaCode: w, wilaya: WN[w - 1], commune, address: shipType === "home" ? address : "", tracking: "", note: String(b.remark || "").trim().slice(0, 300), offer: offer ? (offer.label || offer.qty + " pièces") : "", freeShip, stockDone: false, history: [{ s: "new", t }], source: src, pageUrl: String(b.pageUrl || "").slice(0, 300), fbclid: String(b.fbclid || "").slice(0, 200), ttclid: String(b.ttclid || "").slice(0, 200), blocked: !!(cust && cust.blocked) };
   await putDoc(env, "orders", num, o);
-  if (src !== "manuel") ctx.waitUntil(pushAll(env, orderPush(o)).catch(() => {}));
+  if (src !== "manuel" && !(admin && b.fromAbandon)) ctx.waitUntil(pushAll(env, orderPush(o)).catch(() => {}));
   ctx.waitUntil(env.DB.prepare("SELECT id, data FROM docs WHERE col = 'abandons' AND json_extract(data, '$.phone') = ? AND updated > ?").bind(o.phone, Date.now() - 7 * 864e5).all().then(async ({ results }) => {
     for (const r of results) { const a = JSON.parse(r.data); if (a.status === "converted") continue; await putDoc(env, "abandons", r.id, { ...a, status: "converted", orderNum: o.num, convertedAt: Date.now() }); }
   }).catch(() => {}));
