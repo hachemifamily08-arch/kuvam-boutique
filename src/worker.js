@@ -541,6 +541,16 @@ async function landing(env, slug) {
   if (!l || l.active === false) return null;
   const form = `<div id="kuvam-form" data-product="${esc(l.pid)}" data-source="landing:${esc(slug)}"></div><script src="/form.js" defer></script>`;
   let html = String(l.html || "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>" + esc(l.title || slug) + "</title></head><body></body></html>");
+  // Position "en bas de la page" : le bloc qui contient le repère (sa <section>) est déplacé après le contenu, avant les scripts de fin.
+  if (l.formPos === "bottom" && html.includes("{{FORMULAIRE}}")) {
+    const k = html.indexOf("{{FORMULAIRE}}"), low = html.toLowerCase();
+    let a = low.lastIndexOf("<section", k), z = low.indexOf("</section>", k);
+    if (a < 0 || z < 0 || low.indexOf("<section", k) > -1 && low.indexOf("<section", k) < z) { a = k; z = k + 14; } else z += 10;
+    const blk = html.slice(a, z); html = html.slice(0, a) + html.slice(z);
+    const lowb = html.toLowerCase(); let at = lowb.lastIndexOf("</body>"); if (at < 0) at = html.length;
+    let cut = at; for (;;) { const before = html.slice(0, cut).replace(/\s+$/, ""), bl = before.toLowerCase(); if (!bl.endsWith("</script>")) { cut = before.length; break; } const st = bl.lastIndexOf("<script"); if (st < 0) { cut = before.length; break; } cut = st; }
+    html = html.slice(0, cut) + "\n" + blk + "\n" + html.slice(cut);
+  }
   if (html.includes("{{FORMULAIRE}}")) html = html.split("{{FORMULAIRE}}").join(form);
   else if (ownForm(html) >= 0) {
     // La page a son propre formulaire (il ne connaît pas les offres et n'envoie rien ici) : on le remplace, au même endroit, par le formulaire Kuvam.
