@@ -2,7 +2,7 @@
 // Rôles : API de la boutique, tableau de bord, transporteurs, pixels côté serveur, landing pages /p/<adresse>.
 
 const GRAPH = "v23.0"; // version de l'API Meta (Conversions API)
-const COLS = ["config", "products", "promos", "reviewsPublic", "orders", "customers", "reviews", "subscribers", "landings", "abandons"];
+const COLS = ["config", "products", "promos", "reviewsPublic", "orders", "customers", "reviews", "subscribers", "landings", "abandons", "trash"];
 const WN = "Adrar,Chlef,Laghouat,Oum El Bouaghi,Batna,Béjaïa,Biskra,Béchar,Blida,Bouira,Tamanrasset,Tébessa,Tlemcen,Tiaret,Tizi Ouzou,Alger,Djelfa,Jijel,Sétif,Saïda,Skikda,Sidi Bel Abbès,Annaba,Guelma,Constantine,Médéa,Mostaganem,M'Sila,Mascara,Ouargla,Oran,El Bayadh,Illizi,Bordj Bou Arréridj,Boumerdès,El Tarf,Tindouf,Tissemsilt,El Oued,Khenchela,Souk Ahras,Tipaza,Mila,Aïn Defla,Naâma,Aïn Témouchent,Ghardaïa,Relizane,Timimoun,Bordj Badji Mokhtar,Ouled Djellal,Béni Abbès,In Salah,In Guezzam,Touggourt,Djanet,El M'Ghair,El Meniaa".split(",");
 const SOUTH = new Set([1, 3, 8, 11, 17, 30, 32, 33, 37, 39, 45, 47, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
 const defRate = c => c === 9 ? { home: 400, desk: 300, on: true } : c === 16 ? { home: 500, desk: 350, on: true } : SOUTH.has(c) ? { home: 1200, desk: 800, on: true } : { home: 700, desk: 450, on: true };
@@ -34,6 +34,7 @@ function init(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (day TEXT NOT NULL, page TEXT NOT NULL, src TEXT NOT NULL, views INTEGER NOT NULL DEFAULT 0, uniq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, page, src))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS live (vid TEXT PRIMARY KEY, page TEXT, ts INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS live2 (vid TEXT PRIMARY KEY, page TEXT, ts INTEGER, start INTEGER, src TEXT, dev TEXT, depth INTEGER, form INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS order_log (num TEXT PRIMARY KEY, created INTEGER, phone TEXT, name TEXT, total INTEGER, source TEXT, data TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS steps (day TEXT NOT NULL, page TEXT NOT NULL, step TEXT NOT NULL, uniq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, page, step))")
   ]).catch(e => { ready = null; throw e; });
   return ready;
@@ -426,6 +427,8 @@ async function createOrder(req, env, ctx) {
   const cust = await getDoc(env, "customers", phone);
   const o = { num, n: ((mx && mx.m) || 0) + 1, channel, conf: "pending", ship: "none", created: t, status: "new", pid: p.id || b.pid, product: p.name, variant: vi >= 0 ? vs[vi].label : "", vi, qty, unit, subtotal: sub, discount: disc, promo, shipping: ship, shipExtra: freeShip ? 0 : shipExtra, carrierPref: cpref, shipDeal: deal.label && deal.ship < base0 ? deal.label : "", shipType, total: sub - disc + ship, name, phone, wilayaCode: w, wilaya: WN[w - 1], commune, address: shipType === "home" ? address : "", tracking: "", note: String(b.remark || "").trim().slice(0, 300), offer: offer ? (offer.label || offer.qty + " pièces") : "", freeShip, stockDone: false, history: [{ s: "new", t }], source: src, pageUrl: String(b.pageUrl || "").slice(0, 300), fbclid: String(b.fbclid || "").slice(0, 200), ttclid: String(b.ttclid || "").slice(0, 200), blocked: !!(cust && cust.blocked) };
   await putDoc(env, "orders", num, o);
+  // Journal permanent : une copie de chaque commande, que rien dans le tableau de bord ne supprime.
+  await env.DB.prepare("INSERT OR IGNORE INTO order_log (num, created, phone, name, total, source, data) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(num, t, o.phone, o.name, o.total, src, JSON.stringify(o)).run().catch(() => {});
   if (src !== "manuel" && !(admin && b.fromAbandon)) ctx.waitUntil(pushAll(env, orderPush(o)).catch(() => {}));
   ctx.waitUntil(env.DB.prepare("SELECT id, data FROM docs WHERE col = 'abandons' AND json_extract(data, '$.phone') = ? AND updated > ?").bind(o.phone, Date.now() - 7 * 864e5).all().then(async ({ results }) => {
     for (const r of results) { const a = JSON.parse(r.data); if (a.status === "converted") continue; await putDoc(env, "abandons", r.id, { ...a, status: "converted", orderNum: o.num, convertedAt: Date.now() }); }
@@ -754,6 +757,13 @@ async function route(req, env, ctx) {
       if (path.startsWith("/api/admin/")) {
         if (!(await isAdmin(req, env))) return bad("Non connecté", 401);
         const parts = path.slice(11).split("/").map(decodeURIComponent);
+        if (parts[0] === "restore" && m === "POST") { const id = decodeURIComponent(parts[1] || ""), t0 = await getDoc(env, "trash", id); if (!t0) return bad("Introuvable", 404); const { deletedAt, ...o } = t0; await putDoc(env, "orders", id, o); await delDoc(env, "trash", id); return json({ ok: true }); }
+        if (parts[0] === "find" && m === "GET") {
+          const ph = normPhone(url.searchParams.get("phone") || ""); if (!/^0[5-7]\d{8}$/.test(ph)) return bad("Numéro invalide");
+          const q = col => env.DB.prepare("SELECT data FROM docs WHERE col = ? AND json_extract(data, '$.phone') = ?").bind(col, ph).all().then(r => r.results.map(x => JSON.parse(x.data)));
+          const [orders, trash, abandons, log] = await Promise.all([q("orders"), q("trash"), q("abandons"), env.DB.prepare("SELECT num, created, name, total, source FROM order_log WHERE phone = ?").bind(ph).all().then(r => r.results)]);
+          return json({ phone: ph, orders, trash, abandons, log });
+        }
         if (parts[0] === "livelist" && m === "GET") {
           const { results } = await env.DB.prepare("SELECT vid, page, ts, start, src, dev, depth, form FROM live2 WHERE ts > ? ORDER BY start DESC LIMIT 100").bind(Date.now() - 5 * 60e3).all();
           const ab = results.length ? (await env.DB.prepare(`SELECT data FROM docs WHERE col = 'abandons' AND json_extract(data, '$.vid') IN (${results.map(() => "?").join(",")})`).bind(...results.map(r => r.vid)).all()).results.map(r => JSON.parse(r.data)) : [];
@@ -797,7 +807,12 @@ async function route(req, env, ctx) {
             const s = JSON.stringify(d); if (s.length > 1900000) return bad("Trop volumineux (maximum 1,9 Mo). Allégez les images de la page.", 413);
             await putDoc(env, parts[1], parts[2], d); return json({ ok: true });
           }
-          if (m === "DELETE") { if (isL) await delLanding(env, parts[2]); else await delDoc(env, parts[1], parts[2]); return json({ ok: true }); }
+          if (m === "DELETE") {
+            if (isL) await delLanding(env, parts[2]);
+            else if (parts[1] === "orders") { const cur = await getDoc(env, "orders", parts[2]); if (cur) await putDoc(env, "trash", parts[2], { ...cur, deletedAt: Date.now() }); await delDoc(env, "orders", parts[2]); }
+            else await delDoc(env, parts[1], parts[2]);
+            return json({ ok: true });
+          }
         }
         if (parts[0] === "upload" && m === "POST") {
           const buf = await req.arrayBuffer();

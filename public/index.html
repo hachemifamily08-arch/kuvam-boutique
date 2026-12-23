@@ -391,7 +391,7 @@ S.assets={async upload(file){const b=await shrink(file);const r=await fetch("/ap
 async function loadPublic(){try{const d=await API.get("/api/public");S.config=d.site&&Object.keys(d.site).length?d.site:null;S.shipping=d.shipping;S.carrierDef=d.carrier||"";if(!S.canEdit){S.extras=d.extras||[];S.deals=d.deals||[]}if(!S.canEdit){S.products=d.products;S.pub=d.reviews}S.loaded=true;soon()}catch(_){S.loaded=true;soon()}}
 async function loadAdmin(){try{const d=await API.get("/api/admin/all");S.canEdit=true;const c=d.config||{};S.cfg=c;
   S.config=c.site&&Object.keys(c.site).length>1?c.site:S.config;S.shipping=(c.shipping||{}).rates||null;S.extras=(c.shipping||{}).extras||[];S.deals=(c.shipping||{}).deals||[];
-  S.products=d.products;S.promos=d.promos;S.pub=d.reviewsPublic;S.orders=d.orders;S.customers=d.customers;S.reviews=d.reviews;S.subs=d.subscribers;S.landings=d.landings;S.abandons=d.abandons||[];S.visits=d.visits||[];S.steps=d.steps||[];S.live=d.live||[];API.get("/api/admin/lastsync").then(x=>{S.lastSync=x}).catch(()=>{});soon();return true}
+  S.products=d.products;S.promos=d.promos;S.pub=d.reviewsPublic;S.orders=d.orders;S.customers=d.customers;S.reviews=d.reviews;S.subs=d.subscribers;S.landings=d.landings;S.abandons=d.abandons||[];S.trash=d.trash||[];S.visits=d.visits||[];S.steps=d.steps||[];S.live=d.live||[];API.get("/api/admin/lastsync").then(x=>{S.lastSync=x}).catch(()=>{});soon();return true}
   catch(e){if(e.status===401)S.canEdit=false;return false}}
 
 /* Pas de re-rendu pendant la saisie d'un formulaire */
@@ -705,13 +705,24 @@ function ordersFiltered(){const q=S.oq.toLowerCase().trim();
     &&(!q||[onum(o),o.num,o.name,o.phone,o.product,o.wilaya,o.commune,o.tracking||"",dlong(o.created)].join(" ").toLowerCase().includes(q)));
   return l.sort((a,b)=>S.osort==="asc"?a.created-b.created:b.created-a.created)}
 
+
+/* Retrouver toutes les traces d'un numéro (commandes, corbeille, journal permanent, paniers) et restaurer une commande supprimée */
+function findModal(pre){const m=document.createElement("div");m.className="drawer";m.id="fdm";document.body.appendChild(m);m.onclick=e=>{if(e.target===m||e.target.id==="fdx")m.remove()};
+  const tr=S.trash||[];m.innerHTML=`<div class="dpanel"><div class="row"><h2>Retrouver un client</h2><button class="ghost sm" id="fdx">Fermer</button></div>
+  <p class="muted">Tapez son numéro : je cherche dans les commandes, la corbeille, le journal permanent des commandes et les paniers abandonnés.</p>
+  <div class="row" style="flex-wrap:nowrap"><input id="fd_p" inputmode="tel" placeholder="05XX XX XX XX" value="${esc(pre||"")}" style="flex:1"><button id="fd_go">Chercher</button></div><div id="fd_r" style="margin-top:12px"></div>
+  ${tr.length?`<h3 style="margin-top:18px">Corbeille (commandes supprimées)</h3>${tr.sort((a,b)=>b.deletedAt-a.deletedAt).map(o=>`<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--sand);padding:8px 0"><span><b>${esc(o.name)}</b> ${esc(o.phone)} · ${esc(o.wilaya||"")} · ${fmt(o.total)}<br><small class="muted">Commande du ${dlong(o.created)} · supprimée le ${dlong(o.deletedAt)}</small></span><button class="sm" data-rst="${esc(o.id||o.num)}">Restaurer</button></div>`).join("")}`:""}</div>`;
+  const go2=async()=>{const v=$("fd_p").value;try{const r=await API.get("/api/admin/find?phone="+encodeURIComponent(v));const L=(t,a,f)=>`<h4 style="margin:12px 0 4px">${t} (${a.length})</h4>${a.length?a.map(f).join(""):`<p class="muted" style="margin:0">Rien.</p>`}`;
+    $("fd_r").innerHTML=L("Commandes",r.orders,o=>`<p style="margin:4px 0"><b>N°${o.n} ${esc(o.num)}</b> · ${esc(o.name)} · ${esc(o.wilaya)} · ${fmt(o.total)} · ${dlong(o.created)}</p>`)+L("Corbeille",r.trash,o=>`<p style="margin:4px 0;color:#c0392b"><b>${esc(o.num)}</b> · ${esc(o.name)} · ${fmt(o.total)} · supprimée le ${dlong(o.deletedAt)} <button class="sm" data-rst="${esc(o.num)}">Restaurer</button></p>`)+L("Journal permanent des commandes",r.log,o=>`<p style="margin:4px 0">${esc(o.num)} · ${esc(o.name)} · ${fmt(o.total)} · ${dlong(o.created)} · ${esc(srcName(o.source))}</p>`)+L("Paniers abandonnés",r.abandons,a=>`<p style="margin:4px 0">${esc(a.name||"Sans nom")} · ${esc(a.offer||a.product)} · ${dlong(a.seen||a.created)} · ${esc((ABST.find(x=>x[0]===(a.status||"new"))||ABST[0])[1])}${a.lastError?` · <span style="color:#c0392b">${esc(a.lastError)}</span>`:""}</p>`);bindR()}catch(e){$("fd_r").innerHTML=`<p class="err">${esc(e.message)}</p>`}};
+  const bindR=()=>$$("#fdm [data-rst]").forEach(b=>b.onclick=async()=>{await API.send("POST","/api/admin/restore/"+encodeURIComponent(b.dataset.rst));m.remove();await loadAdmin();go();alertBox("Commande restaurée")});
+  $("fd_go").onclick=go2;$("fd_p").onkeydown=e=>{if(e.key==="Enter")go2()};bindR();if(pre)go2()}
 function aOrders(){const all=S.orders,bl=new Set(S.customers.filter(c=>c.blocked).map(c=>c.id));
   const cards=[["c","pending","En attente"],["c","confirmed","Confirmé"],["c","callback","Rappel"],["c","cancelled","Annulé"],["s","shipped","En livraison"],["s","delivered","Livré"],["s","returned","Retourné"]];
   const l=ordersFiltered(),pages=Math.max(1,Math.ceil(l.length/PER));if(S.pg>=pages)S.pg=pages-1;const vis=l.slice(S.pg*PER,S.pg*PER+PER);
   const pagesOpts=[["site","Boutique"],...S.landings.map(x=>["landing:"+x.id,"/p/"+x.id]),...(all.some(o=>o.source==="manuel")?[["manuel","Saisie manuelle"]]:[])];
   const srcs=[...new Set(all.map(chan))],allChecked=vis.length&&vis.every(o=>S.checked.has(o.id)),def=(S.cfg.carriers||{}).default;
   const sel=S.sel&&S.orders.find(o=>o.id===S.sel);
-  return `<div class="row"><h1>Commandes</h1><div class="row"><button class="ghost" id="osync" title="Interroger le transporteur pour les colis en cours">Synchroniser le suivi</button><button class="ghost" id="oexp">Exporter</button><button class="violet" id="onew">+ Nouvelle commande</button></div></div><p class="muted" id="osyncm">Suivi des colis mis à jour automatiquement toutes les 2 heures${S.lastSync&&S.lastSync.t?` · dernière vérification ${dlong(S.lastSync.t)}`:""}.</p>
+  return `<div class="row"><h1>Commandes</h1><div class="row"><button class="ghost" id="osync" title="Interroger le transporteur pour les colis en cours">Synchroniser le suivi</button><button class="ghost" id="oexp">Exporter</button><button class="ghost" id="ofind">Retrouver un client</button>${(S.trash||[]).length?`<button class="ghost" id="otrash">Corbeille (${S.trash.length})</button>`:""}<button class="violet" id="onew">+ Nouvelle commande</button></div></div><p class="muted" id="osyncm">Suivi des colis mis à jour automatiquement toutes les 2 heures${S.lastSync&&S.lastSync.t?` · dernière vérification ${dlong(S.lastSync.t)}`:""}.</p>
   <div class="ocards">${cards.map(([t,k,lb])=>{const x=(t==="c"?CONF:SHIP).find(z=>z[0]===k),on=t==="c"?S.oc===k&&!S.osh:S.osh===k,n=all.filter(o=>t==="c"?confOf(o)===k:shipOf(o)===k).length;
     return `<button class="ocard ${on?"on":""}" data-card="${t}:${k}" style="--c:${x[2]};--b:${x[3]}"><span>${lb}</span><b>${n}</b></button>`}).join("")}</div>
   <div class="panel opanel"><div class="otools"><div class="chips">${[["all","Tous"],["pending","En attente"],["confirmed","Confirmé"],["cancelled","Annulé"],["callback","Rappel"]].map(([k,lb])=>`<button class="chip ${S.oc===k&&!S.osh?"on":""}" data-oc="${k}">${lb}</button>`).join("")}
@@ -819,13 +830,14 @@ function bindOrders(){
   $("osync").onclick=async()=>{const b=$("osync");b.disabled=true;$("osyncm").textContent="Interrogation du transporteur…";
     try{const r=await API.send("POST","/api/admin/sync");S.lastSync={t:Date.now()};await loadAdmin();go();alertBox(`${r.checked} colis vérifié(s), ${r.changed} statut(s) mis à jour`+(r.errors?`, ${r.errors} erreur(s)`:""))}catch(e){b.disabled=false;$("osyncm").textContent=e.message}};
   $("onew").onclick=()=>{S.abPre=null;S.newO=true;go()};
+  $("ofind").onclick=()=>findModal("");if($("otrash"))$("otrash").onclick=()=>findModal("");
   const picked=()=>S.orders.filter(o=>S.checked.has(o.id));
   const bc=$("bconf");if(bc)bc.onclick=async()=>{bc.disabled=true;for(const o of picked())if(confOf(o)!=="confirmed")await setStatus(o,{conf:"confirmed"});S.checked.clear();await loadAdmin();go()};
   const bs=$("bship");if(bs)bs.onclick=async()=>{bs.disabled=true;let ok=0;const ko=[],l=picked().filter(o=>!o.carrier&&confOf(o)!=="cancelled");
     for(const o of l){$("bm").textContent=`Envoi ${ok+ko.length+1}/${l.length}…`;try{const k=carrierFor(o);if(!k)throw new Error("aucun transporteur actif");await shipOrder(o,k);ok++}catch(e){ko.push(onum(o)+" : "+e.message)}}
     S.checked.clear();await loadAdmin();go();alertBox(`${ok} colis créé(s).`+(ko.length?" Échecs : "+ko.join(" · "):""))};
   const be=$("bexp");if(be)be.onclick=()=>downloadCSV(picked());
-  twice($("bdel"),async()=>{for(const o of picked())await API.send("DELETE","/api/admin/doc/orders/"+encodeURIComponent(o.id));S.checked.clear();await loadAdmin();go()});
+  twice($("bdel"),async()=>{for(const o of picked())await API.send("DELETE","/api/admin/doc/orders/"+encodeURIComponent(o.id));S.checked.clear();await loadAdmin();go();alertBox("Commande(s) mise(s) à la corbeille : vous pouvez les restaurer avec le bouton « Corbeille ».")});
   const bx=$("bclr");if(bx)bx.onclick=()=>{S.checked.clear();go()};
   const o=S.sel&&S.orders.find(x=>x.id===S.sel);if(o){bindOrder(o);$("drw").onclick=e=>{if(e.target.id==="drw"){S.sel=null;go()}}}
   if(S.newO)bindNewOrder()}
