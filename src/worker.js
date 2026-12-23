@@ -423,10 +423,19 @@ async function createOrder(req, env, ctx) {
   const mx = await env.DB.prepare("SELECT MAX(CAST(json_extract(data, '$.n') AS INTEGER)) AS m FROM docs WHERE col = 'orders'").first();
   const utm = String(b.utm || "").toLowerCase();
   const channel = admin && b.channel === "manuel" ? "manuel" : admin && b.channel === "rappel" ? "rappel" : /insta|^ig/.test(utm) ? "instagram" : /face|^fb|meta/.test(utm) ? "facebook" : /tiktok|^tt/.test(utm) ? "tiktok" : /snap/.test(utm) ? "snapchat" : /google|^gads/.test(utm) ? "google" : b.fbclid ? "facebook" : b.ttclid ? "tiktok" : b.gclid ? "google" : "direct";
-  const t = Date.now(), num = "KV" + t.toString(36).toUpperCase().slice(-6) + Math.random().toString(36).slice(2, 4).toUpperCase();
+  const t = Date.now(); let num = "";
+  // Numéro unique : on vérifie qu'il n'existe pas déjà (commande, corbeille ou journal) avant de l'utiliser.
+  for (let i = 0; i < 6 && !num; i++) {
+    const c = "KV" + t.toString(36).toUpperCase().slice(-6) + Array.from(crypto.getRandomValues(new Uint8Array(3)), x => "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ"[x % 34]).join("");
+    const ex = await env.DB.prepare("SELECT 1 FROM docs WHERE col IN ('orders', 'trash') AND id = ? UNION SELECT 1 FROM order_log WHERE num = ? LIMIT 1").bind(c, c).first();
+    if (!ex) num = c;
+  }
+  if (!num) return bad("Erreur, réessayez dans un instant.", 503);
   const cust = await getDoc(env, "customers", phone);
   const o = { num, n: ((mx && mx.m) || 0) + 1, channel, conf: "pending", ship: "none", created: t, status: "new", pid: p.id || b.pid, product: p.name, variant: vi >= 0 ? vs[vi].label : "", vi, qty, unit, subtotal: sub, discount: disc, promo, shipping: ship, shipExtra: freeShip ? 0 : shipExtra, carrierPref: cpref, shipDeal: deal.label && deal.ship < base0 ? deal.label : "", shipType, total: sub - disc + ship, name, phone, wilayaCode: w, wilaya: WN[w - 1], commune, address: shipType === "home" ? address : "", tracking: "", note: String(b.remark || "").trim().slice(0, 300), offer: offer ? (offer.label || offer.qty + " pièces") : "", freeShip, stockDone: false, history: [{ s: "new", t }], source: src, pageUrl: String(b.pageUrl || "").slice(0, 300), fbclid: String(b.fbclid || "").slice(0, 200), ttclid: String(b.ttclid || "").slice(0, 200), blocked: !!(cust && cust.blocked) };
-  await putDoc(env, "orders", num, o);
+  const ins = await env.DB.prepare("INSERT INTO docs (col, id, data, updated) VALUES ('orders', ?, ?, ?) ON CONFLICT (col, id) DO NOTHING").bind(num, JSON.stringify(o), Date.now()).run();
+  const back = await getDoc(env, "orders", num);
+  if (!back || back.created !== t || back.phone !== o.phone) return bad("Erreur, réessayez dans un instant.", 503);
   // Journal permanent : une copie de chaque commande, que rien dans le tableau de bord ne supprime.
   await env.DB.prepare("INSERT OR IGNORE INTO order_log (num, created, phone, name, total, source, data) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(num, t, o.phone, o.name, o.total, src, JSON.stringify(o)).run().catch(() => {});
   if (src !== "manuel" && !(admin && b.fromAbandon)) ctx.waitUntil(pushAll(env, orderPush(o)).catch(() => {}));
