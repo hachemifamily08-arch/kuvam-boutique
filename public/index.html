@@ -723,6 +723,7 @@ function aOrders(){const all=S.orders,bl=new Set(S.customers.filter(c=>c.blocked
   const srcs=[...new Set(all.map(chan))],allChecked=vis.length&&vis.every(o=>S.checked.has(o.id)),def=(S.cfg.carriers||{}).default;
   const sel=S.sel&&S.orders.find(o=>o.id===S.sel);
   return `<div class="row"><h1>Commandes</h1><div class="row"><button class="ghost" id="osync" title="Interroger le transporteur pour les colis en cours">Synchroniser le suivi</button><button class="ghost" id="oexp">Exporter</button><button class="ghost" id="ofind">Retrouver un client</button>${(S.trash||[]).length?`<button class="ghost" id="otrash">Corbeille (${S.trash.length})</button>`:""}<button class="violet" id="onew">+ Nouvelle commande</button></div></div><p class="muted" id="osyncm">Suivi des colis mis à jour automatiquement toutes les 2 heures${S.lastSync&&S.lastSync.t?` · dernière vérification ${dlong(S.lastSync.t)}`:""}.</p>
+  ${l.length<all.length?`<div class="ofilt" style="background:#fff4e5;border:1px solid #f0b35b;border-radius:10px;padding:10px 12px;margin:10px 0;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>${all.length-l.length} commande(s) cachée(s)</b> par le filtre ou la recherche en cours.</span><button class="sm" id="oall">Tout afficher</button></div>`:""}
   <div class="ocards">${cards.map(([t,k,lb])=>{const x=(t==="c"?CONF:SHIP).find(z=>z[0]===k),on=t==="c"?S.oc===k&&!S.osh:S.osh===k,n=all.filter(o=>t==="c"?confOf(o)===k:shipOf(o)===k).length;
     return `<button class="ocard ${on?"on":""}" data-card="${t}:${k}" style="--c:${x[2]};--b:${x[3]}"><span>${lb}</span><b>${n}</b></button>`}).join("")}</div>
   <div class="panel opanel"><div class="otools"><div class="chips">${[["all","Tous"],["pending","En attente"],["confirmed","Confirmé"],["cancelled","Annulé"],["callback","Rappel"]].map(([k,lb])=>`<button class="chip ${S.oc===k&&!S.osh?"on":""}" data-oc="${k}">${lb}</button>`).join("")}
@@ -814,7 +815,7 @@ function ordersCSV(list){const h=["Commande","Référence","Date","Confirmation"
 function downloadCSV(list){if(!list.length){alertBox("Aucune commande à exporter.");return}const csv="﻿"+ordersCSV(list);
   try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="commandes-kuvam-"+new Date().toLocaleDateString("fr-CA")+".csv";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
   catch(_){try{navigator.clipboard.writeText(csv);alertBox("Copié : collez dans Excel")}catch(__){}}}
-function bindOrders(){
+function bindOrders(){if($("oall"))$("oall").onclick=()=>{S.oc="all";S.osh="";S.opage="all";S.osrc="all";S.oq="";S.pg=0;go()};
   $$("[data-card]").forEach(b=>b.onclick=()=>{const [t,k]=b.dataset.card.split(":");if(t==="c"){S.oc=S.oc===k&&!S.osh?"all":k;S.osh=""}else{S.osh=S.osh===k?"":k;S.oc="all"}S.pg=0;go()});
   $$("[data-oc]").forEach(b=>b.onclick=()=>{S.oc=b.dataset.oc;S.osh="";S.pg=0;go()});
   $("opage").onchange=e=>{S.opage=e.target.value;S.pg=0;go()};$("osrc").onchange=e=>{S.osrc=e.target.value;S.pg=0;go()};
@@ -1107,6 +1108,10 @@ function aReviews(){const row=(r,pub)=>`<tr><td>${esc(pname(r.pid))}</td><td>${e
 const kvSound={a:null,ok:false,on(){try{return localStorage.getItem("kv_cash")!=="0"}catch(_){return true}},
   init(){if(this.a)return;this.a=new Audio("/caisse.mp3");this.a.preload="auto";const un=()=>{if(this.ok)return;const v=this.a.volume;this.a.volume=0;this.a.play().then(()=>{this.a.pause();this.a.currentTime=0;this.a.volume=v;this.ok=true}).catch(()=>{this.a.volume=v})};["click","touchstart","keydown"].forEach(e=>document.addEventListener(e,un,{once:true,passive:true}))},
   play(force){if(!force&&!this.on())return;this.init();try{this.a.currentTime=0;this.a.play().catch(()=>{})}catch(_){}}};
+/* Commandes toujours à jour : vérification toutes les 30 s quand l'application est à l'écran, et dès qu'on la rouvre. */
+async function refreshOrders(){if(!S.canEdit||document.hidden)return;try{const r=await API.get("/api/admin/orders");const sig=a=>a.map(o=>o.id+":"+(o.conf||"")+":"+(o.ship||"")+":"+(o.updatedAt||"")).sort().join("|");
+  const ch=sig(r.orders)!==sig(S.orders)||(r.trash||[]).length!==(S.trash||[]).length;if(!ch)return;S.orders=r.orders;S.trash=r.trash||[];if(!S.hold&&(S.tab==="commandes"||S.tab==="accueil"||!S.tab)&&!S.sel)render()}catch(_){}}
+setInterval(refreshOrders,30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshOrders()});addEventListener("pageshow",e=>{if(e.persisted)refreshOrders()});
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",async e=>{const d=e.data||{};if(d.type!=="kv-order")return;kvSound.play();if(d.tag&&d.tag!=="test"&&S.canEdit){try{await loadAdmin();if(!S.hold)go()}catch(_){}}});
 kvSound.init();
 /* ---------- Notifications de nouvelle commande sur cet appareil ---------- */

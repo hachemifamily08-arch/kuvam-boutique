@@ -60,6 +60,15 @@ async function getLanding(env, id) {
   return { ...d, html: parts.join("") };
 }
 async function delLanding(env, id) { await env.DB.prepare("DELETE FROM docs WHERE col = 'lhtml' AND id LIKE ?").bind(id + ":%").run(); await delDoc(env, "landings", id); }
+// Réparation automatique : toute commande du journal permanent qui n'est ni dans la liste ni dans la corbeille
+// (et n'a pas été supprimée définitivement) est remise dans la liste. Une commande enregistrée ne peut donc jamais disparaître.
+async function healOrders(env) {
+  try {
+    const { results } = await env.DB.prepare("SELECT l.num, l.data FROM order_log l WHERE json_extract(l.data, '$.purged') IS NULL AND NOT EXISTS (SELECT 1 FROM docs d WHERE d.col IN ('orders', 'trash') AND d.id = l.num)").all();
+    for (const r of results || []) await env.DB.prepare("INSERT INTO docs (col, id, data, updated) VALUES ('orders', ?, ?, ?) ON CONFLICT (col, id) DO NOTHING").bind(r.num, r.data, Date.now()).run();
+    return (results || []).length;
+  } catch (_) { return 0; }
+}
 const listCol = async (env, col, strip) => { const { results } = await env.DB.prepare("SELECT id, data FROM docs WHERE col = ?").bind(col).all(); return results.map(r => { const d = { ...JSON.parse(r.data), id: r.id }; if (strip) for (const k of strip) delete d[k]; return d; }); };
 const rateOf = (rates, c) => ({ ...defRate(c), ...((rates || {})[c] || {}) });
 // Suppléments de livraison (poids / volume) : ajoutés au tarif du transporteur.
@@ -804,8 +813,13 @@ async function route(req, env, ctx) {
           if (parts[1] === "remove" && m === "POST") { const b = await req.json(); const id = b.id || (b.endpoint ? (await sha(b.endpoint)).slice(0, 24) : ""); if (id) await delDoc(env, "pushsubs", id); return json({ ok: true }); }
           if (parts[1] === "test" && m === "POST") { const r = await pushAll(env, { title: "Notifications Kuvam activées", body: "Vous serez prévenu à chaque nouvelle commande.", tag: "test", url: "/?app=1#admin" }); return json({ ok: true, sent: r }); }
         }
+        if (parts[0] === "orders" && !parts[1] && m === "GET") {
+          const healed = await healOrders(env);
+          const [orders, trash] = await Promise.all([listCol(env, "orders"), listCol(env, "trash")]);
+          return json({ orders, trash, healed });
+        }
         if (parts[0] === "all" && m === "GET") {
-          const out = { config: {} };
+          const out = { config: {} }; out.healed = await healOrders(env);
           for (const c of (await listCol(env, "config"))) if (c.id !== "admin") out.config[c.id] = c;
           await Promise.all(COLS.filter(c => c !== "config").map(async c => { out[c] = await listCol(env, c, c === "landings" ? ["html", "htmlParts"] : null); }));
           const since = new Date(Date.now() + 3600e3 - 400 * 864e5).toISOString().slice(0, 10);
@@ -833,7 +847,10 @@ async function route(req, env, ctx) {
           if (m === "DELETE") {
             if (isL) await delLanding(env, parts[2]);
             else if (parts[1] === "orders") { const cur = await getDoc(env, "orders", parts[2]); if (cur) await putDoc(env, "trash", parts[2], { ...cur, deletedAt: Date.now() }); await delDoc(env, "orders", parts[2]); }
-            else await delDoc(env, parts[1], parts[2]);
+            else {
+              if (parts[1] === "trash") await env.DB.prepare("UPDATE order_log SET data = json_set(data, '$.purged', ?) WHERE num = ?").bind(Date.now(), parts[2]).run().catch(() => {});
+              await delDoc(env, parts[1], parts[2]);
+            }
             return json({ ok: true });
           }
         }
