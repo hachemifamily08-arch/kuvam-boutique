@@ -766,11 +766,25 @@ async function route(req, env, ctx) {
       if (path.startsWith("/api/admin/")) {
         if (!(await isAdmin(req, env))) return bad("Non connecté", 401);
         const parts = path.slice(11).split("/").map(decodeURIComponent);
-        if (parts[0] === "restore" && m === "POST") { const id = decodeURIComponent(parts[1] || ""), t0 = await getDoc(env, "trash", id); if (!t0) return bad("Introuvable", 404); const { deletedAt, ...o } = t0; await putDoc(env, "orders", id, o); await delDoc(env, "trash", id); return json({ ok: true }); }
+        if (parts[0] === "restore" && m === "POST") { const id = decodeURIComponent(parts[1] || ""), t0 = await getDoc(env, "trash", id);
+          if (!t0) {
+            // Pas dans la corbeille : on la reprend du journal permanent si elle manque dans la liste.
+            if (await getDoc(env, "orders", id)) return json({ ok: true, already: true });
+            const lg = await env.DB.prepare("SELECT data FROM order_log WHERE num = ?").bind(id).first(); if (!lg) return bad("Introuvable", 404);
+            await env.DB.prepare("INSERT INTO docs (col, id, data, updated) VALUES ('orders', ?, ?, ?) ON CONFLICT (col, id) DO NOTHING").bind(id, lg.data, Date.now()).run();
+            return json({ ok: true });
+          } const { deletedAt, ...o } = t0; await putDoc(env, "orders", id, o); await delDoc(env, "trash", id); return json({ ok: true }); }
         if (parts[0] === "find" && m === "GET") {
-          const ph = normPhone(url.searchParams.get("phone") || ""); if (!/^0[5-7]\d{8}$/.test(ph)) return bad("Numéro invalide");
+          const raw = String(url.searchParams.get("phone") || "").trim().toUpperCase().replace(/\s/g, "");
+          // Recherche par référence de commande (KV…) : commandes, corbeille et journal.
+          if (/^KV[0-9A-Z]{6,12}$/.test(raw)) {
+            const g = col => getDoc(env, col, raw).then(d => d ? [{ ...d, num: d.num || raw }] : []);
+            const [orders, trash, log] = await Promise.all([g("orders"), g("trash"), env.DB.prepare("SELECT num, created, phone, name, total, source FROM order_log WHERE num = ?").bind(raw).all().then(r => r.results)]);
+            return json({ num: raw, orders, trash, abandons: [], log });
+          }
+          const ph = normPhone(raw); if (!/^0[5-7]\d{8}$/.test(ph)) return bad("Tapez un numéro de téléphone ou une référence KV…");
           const q = col => env.DB.prepare("SELECT data FROM docs WHERE col = ? AND json_extract(data, '$.phone') = ?").bind(col, ph).all().then(r => r.results.map(x => JSON.parse(x.data)));
-          const [orders, trash, abandons, log] = await Promise.all([q("orders"), q("trash"), q("abandons"), env.DB.prepare("SELECT num, created, name, total, source FROM order_log WHERE phone = ?").bind(ph).all().then(r => r.results)]);
+          const [orders, trash, abandons, log] = await Promise.all([q("orders"), q("trash"), q("abandons"), env.DB.prepare("SELECT num, created, phone, name, total, source FROM order_log WHERE phone = ?").bind(ph).all().then(r => r.results)]);
           return json({ phone: ph, orders, trash, abandons, log });
         }
         if (parts[0] === "livelist" && m === "GET") {
